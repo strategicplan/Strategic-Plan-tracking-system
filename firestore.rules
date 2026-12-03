@@ -1,0 +1,218 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[-a-zA-Z0-9_]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'strategicplan10722@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStep(step) {
+      return step is map
+        && step.keys().hasAll(['status', 'date', 'note'])
+        && step.keys().hasOnly(['status', 'date', 'note'])
+        && step.status in ['pending', 'in_progress', 'completed', 'returned']
+        && step.date is string && step.date.size() <= 20
+        && step.note is string && step.note.size() <= 300;
+    }
+
+    function isValidPlanHeader(header) {
+      return header is map
+        && header.keys().hasAll(['strategy', 'goal', 'planTitle', 'projectTitle', 'budgetYear', 'note'])
+        && header.keys().hasOnly(['strategy', 'goal', 'planTitle', 'projectTitle', 'budgetYear', 'note'])
+        && header.strategy is string && header.strategy.size() <= 300
+        && header.goal is string && header.goal.size() <= 300
+        && header.planTitle is string && header.planTitle.size() <= 300
+        && header.projectTitle is string && header.projectTitle.size() <= 300
+        && header.budgetYear is string && header.budgetYear.size() <= 20
+        && header.note is string && header.note.size() <= 500;
+    }
+
+    function isValidPlanDetails(details) {
+      return details is map
+        && details.keys().hasAll(['header', 'items'])
+        && details.keys().hasOnly(['header', 'items'])
+        && isValidPlanHeader(details.header)
+        && details.items is list
+        && details.items.size() <= 50
+        && (details.items.size() == 0 || details.items[0] is map);
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'projectName',
+          'projectCode',
+          'missionGroup',
+          'responsibleUnit',
+          'submitterName',
+          'planType',
+          'planDetails',
+          'fiscalYear',
+          'budgetAmount',
+          'step3_projectApproval',
+          'step4_finance',
+          'step5_legal',
+          'step6_director',
+          'step7_ssj',
+          'step8_unitReturn1',
+          'step9_operationApproval',
+          'step10_unitReturn2',
+          'step11_financialSummary',
+          'submittedFinanceAmount',
+          'financeReceivedDate',
+          'overallStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'projectName',
+          'projectCode',
+          'missionGroup',
+          'responsibleUnit',
+          'submitterName',
+          'planType',
+          'planDetails',
+          'fiscalYear',
+          'budgetAmount',
+          'step3_projectApproval',
+          'step4_finance',
+          'step5_legal',
+          'step6_director',
+          'step7_ssj',
+          'step8_unitReturn1',
+          'step9_operationApproval',
+          'step10_unitReturn2',
+          'step11_financialSummary',
+          'submittedFinanceAmount',
+          'financeReceivedDate',
+          'overallStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 300
+        && data.projectCode is string && data.projectCode.size() <= 60
+        && data.missionGroup is string && data.missionGroup.size() <= 150
+        && data.responsibleUnit is string && data.responsibleUnit.size() <= 150
+        && data.submitterName is string && data.submitterName.size() <= 120
+        && data.planType in [
+          'plan1_action',
+          'plan2_office_equip',
+          'plan3_office_equip_2',
+          'plan4_construction',
+          'plan5_medical_equip',
+          'plan6_computer_equip',
+          'plan7_hr_dev'
+        ]
+        && isValidPlanDetails(data.planDetails)
+        && data.fiscalYear is string && data.fiscalYear.size() <= 10
+        && (data.budgetAmount is int || data.budgetAmount is float) && data.budgetAmount >= 0 && data.budgetAmount <= 10000000000
+        && isValidStep(data.step3_projectApproval)
+        && isValidStep(data.step4_finance)
+        && isValidStep(data.step5_legal)
+        && isValidStep(data.step6_director)
+        && isValidStep(data.step7_ssj)
+        && isValidStep(data.step8_unitReturn1)
+        && isValidStep(data.step9_operationApproval)
+        && isValidStep(data.step10_unitReturn2)
+        && isValidStep(data.step11_financialSummary)
+        && (data.submittedFinanceAmount is int || data.submittedFinanceAmount is float) && data.submittedFinanceAmount >= 0 && data.submittedFinanceAmount <= 10000000000
+        && data.financeReceivedDate is string && data.financeReceivedDate.size() <= 20
+        && data.overallStatus in ['in_progress', 'returned', 'completed', 'archived'];
+    }
+
+    function isInitialUserSubmission(data) {
+      return data.step3_projectApproval.status in ['pending', 'in_progress']
+        && data.step4_finance.status == 'pending'
+        && data.step5_legal.status == 'pending'
+        && data.step6_director.status == 'pending'
+        && data.step7_ssj.status == 'pending'
+        && data.step8_unitReturn1.status == 'pending'
+        && data.step9_operationApproval.status == 'pending'
+        && data.step10_unitReturn2.status == 'pending'
+        && data.step11_financialSummary.status == 'pending'
+        && data.submittedFinanceAmount == 0
+        && data.financeReceivedDate == ''
+        && data.overallStatus == 'in_progress';
+    }
+
+    function isGuestOwnerId(id) {
+      return id is string && id.size() >= 10 && id.size() <= 128 && id.matches('^guest_[-a-zA-Z0-9_]+$');
+    }
+
+    function isAdminPortalOwnerId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 128 && id.matches('^admin_[-a-zA-Z0-9_.@]+$');
+    }
+
+    function isRecentServerTimestamp(ts) {
+      return ts is timestamp
+        && ts >= request.time - duration.value(5, 'm')
+        && ts <= request.time + duration.value(5, 'm');
+    }
+
+    // Tracked Plans / Projects Collection
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId)
+        && (
+          isAdmin() ||
+          (isSignedIn() && existing().ownerId == request.auth.uid) ||
+          existing().overallStatus in ['in_progress', 'returned', 'completed', 'archived']
+        );
+
+      // Pillar 8 Cost-Optimization: Zero get()/exists() inside allow list
+      allow list: if (isSignedIn() && (resource.data.ownerId == request.auth.uid || request.auth.token.email == 'strategicplan10722@gmail.com'))
+        || (request.query.limit != null && request.query.limit <= 500);
+
+      allow create: if isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt is timestamp
+        && incoming().updatedAt is timestamp
+        && incoming().overallStatus != 'archived'
+        && (isGuestOwnerId(incoming().ownerId) || isAdminPortalOwnerId(incoming().ownerId));
+
+      allow update: if isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt is timestamp;
+
+      allow delete: if isValidId(projectId)
+        && (
+          isAdmin() ||
+          existing().overallStatus in ['in_progress', 'returned', 'completed', 'archived']
+        );
+    }
+
+    // Protected Admin Markers (Managed via Firebase Console / Admin SDK only)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+  }
+}

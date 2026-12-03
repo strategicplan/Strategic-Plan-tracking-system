@@ -1,0 +1,6 @@
+{
+  "name": "ระบบติดตามสถานะแผนงานและโครงการ",
+  "description": "ระบบติดตามสถานะการลงแผนงาน โครงการ การอนุมัติ 11 ขั้นตอน และการส่งสรุปการเงิน",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

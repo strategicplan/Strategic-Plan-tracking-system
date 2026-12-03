@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "WorkflowStep": {
+      "title": "WorkflowStep",
+      "description": "Status, date, and note for a single stage in the project tracking workflow.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "completed", "returned"],
+          "description": "Current status of the workflow stage."
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Recorded date for this stage (YYYY-MM-DD)."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Reference number, receiver name, or remarks."
+        }
+      },
+      "required": ["status", "date", "note"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Tracked plan or project with budget and 11-item approval and financial summary workflow.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the user who created and owns this tracking record."
+        },
+        "projectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "1. ชื่อโครงการ/แผนงาน"
+        },
+        "projectCode": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "เลขที่หนังสือ/รหัสอ้างอิงโครงการ"
+        },
+        "missionGroup": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "กลุ่มภารกิจ (1 ใน 8 กลุ่มภารกิจ)"
+        },
+        "responsibleUnit": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "กลุ่มงาน / งาน"
+        },
+        "submitterName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "ชื่อผู้จัดส่งแผน / ผู้ประสานงาน"
+        },
+        "planType": {
+          "type": "string",
+          "enum": [
+            "plan1_action",
+            "plan2_office_equip",
+            "plan3_office_equip_2",
+            "plan4_construction",
+            "plan5_medical_equip",
+            "plan6_computer_equip",
+            "plan7_hr_dev"
+          ],
+          "description": "ประเภทแผนงาน 1 ใน 7 แบบฟอร์มตาม PDF"
+        },
+        "planDetails": {
+          "type": "object",
+          "description": "รายละเอียดหัวข้อและรายการตามแบบฟอร์ม PDF ที่เลือก"
+        },
+        "fiscalYear": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "ปีงบประมาณ"
+        },
+        "budgetAmount": {
+          "type": "number",
+          "description": "2. จำนวนเงินโครงการ (บาท)"
+        },
+        "step3_projectApproval": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "3. ขออนุมัติโครงการ/แผนงาน"
+        },
+        "step4_finance": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "4. การเงิน"
+        },
+        "step5_legal": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "5. นิติกร"
+        },
+        "step6_director": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "6. ผอ. อนุมัติ"
+        },
+        "step7_ssj": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "7. สสจ."
+        },
+        "step8_unitReturn1": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "8. หน่วยงานรับคืน (หลังอนุมัติโครงการ)"
+        },
+        "step9_operationApproval": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "9. ขออนุมัติดำเนินการ"
+        },
+        "step10_unitReturn2": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "10. หน่วยงานรับคืน (หลังอนุมัติดำเนินการ)"
+        },
+        "step11_financialSummary": {
+          "type": "object",
+          "$ref": "#/entities/WorkflowStep",
+          "description": "11. ส่งสรุปการเงิน"
+        },
+        "submittedFinanceAmount": {
+          "type": "number",
+          "description": "11.1 จำนวนเงินที่ส่งการเงิน (บาท)"
+        },
+        "financeReceivedDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "11.2 การเงินรับ ลงวันที่ (YYYY-MM-DD)"
+        },
+        "overallStatus": {
+          "type": "string",
+          "enum": ["in_progress", "returned", "completed", "archived"],
+          "description": "Overall lifecycle state of the tracked project."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectName",
+        "projectCode",
+        "missionGroup",
+        "responsibleUnit",
+        "submitterName",
+        "planType",
+        "planDetails",
+        "fiscalYear",
+        "budgetAmount",
+        "step3_projectApproval",
+        "step4_finance",
+        "step5_legal",
+        "step6_director",
+        "step7_ssj",
+        "step8_unitReturn1",
+        "step9_operationApproval",
+        "step10_unitReturn2",
+        "step11_financialSummary",
+        "submittedFinanceAmount",
+        "financeReceivedDate",
+        "overallStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Read-only marker document designating an administrator UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Fixed admin role."
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/Project"
+      },
+      "description": "Collection storing tracked plans and projects per authenticated owner."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminMarker"
+      },
+      "description": "Protected admin role lookup documents."
+    }
+  }
+}
