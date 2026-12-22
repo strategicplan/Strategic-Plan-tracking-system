@@ -1,5 +1,5 @@
 import { Fragment, useId, useMemo, useState } from 'react';
-import { BUDGET_DETAIL_OPTIONS } from '../data/planTemplates';
+import { BUDGET_DETAIL_GROUPS, BUDGET_DETAIL_OPTIONS } from '../data/planTemplates';
 import { formatCurrencyTHB } from '../types/project';
 
 interface ParsedBudgetTemplate {
@@ -13,7 +13,7 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-const PARSED_TEMPLATES: ParsedBudgetTemplate[] = BUDGET_DETAIL_OPTIONS.map((template) => {
+function parseTemplateString(template: string): ParsedBudgetTemplate {
   const segments = template.split(/(\.{2,})/);
   const literals: string[] = [];
   const dots: string[] = [];
@@ -34,7 +34,82 @@ const PARSED_TEMPLATES: ParsedBudgetTemplate[] = BUDGET_DETAIL_OPTIONS.map((temp
     dots,
     regex: new RegExp(pattern),
   };
-});
+}
+
+const PARSED_TEMPLATES: ParsedBudgetTemplate[] = BUDGET_DETAIL_OPTIONS.map(parseTemplateString);
+
+// Support previously saved strings before trailing " ...... บาท" was appended
+const LEGACY_OPTION_TO_CURRENT: Array<{ legacy: string; current: string }> = [
+  {
+    legacy: 'ค่าวัสดุ/อุปกรณ์',
+    current: 'ค่าวัสดุ/อุปกรณ์ จำนวน ...... บาท',
+  },
+  {
+    legacy: 'ค่าจัดทำป้ายโครงการ จำนวน ...... ป้าย',
+    current: 'ค่าจัดทำป้ายโครงการ จำนวน ...... ป้าย ...... บาท',
+  },
+  {
+    legacy: 'ค่าจัดทำป้ายประชาสัมพันธ์ จำนวน ...... ป้าย',
+    current: 'ค่าจัดทำป้ายประชาสัมพันธ์ จำนวน ...... ป้าย ...... บาท',
+  },
+  {
+    legacy: 'ค่าโล่รางวัล จำนวน ...... รางวัล',
+    current: 'ค่าโล่รางวัล จำนวน ...... รางวัล ...... บาท',
+  },
+  {
+    legacy: 'ค่าเงินรางวัล จำนวน ...... รางวัล',
+    current: 'ค่าเงินรางวัล จำนวน ...... รางวัล ...... บาท',
+  },
+  {
+    legacy: 'ค่าชดเชยน้ำมันเชื้อเพลิง (รถส่วนบุคคล เจ้าหน้าที่/วิทยากร)',
+    current: 'ค่าชดเชยน้ำมันเชื้อเพลิง (รถส่วนบุคคลวิทยากร) ...... บาท',
+  },
+  {
+    legacy: 'ค่าชดเชยน้ำมันเชื้อเพลิง (รถส่วนบุคคล เจ้าหน้าที่/วิทยากร) ...... บาท',
+    current: 'ค่าชดเชยน้ำมันเชื้อเพลิง (รถส่วนบุคคลวิทยากร) ...... บาท',
+  },
+  {
+    legacy: 'ค่าเช่าสถานที่ จำนวน ...... วัน',
+    current: 'ค่าเช่าสถานที่ จำนวน ...... วัน ...... บาท',
+  },
+  {
+    legacy: 'ค่าจ้างที่ปรึกษา',
+    current: 'ค่าจ้างที่ปรึกษา ...... บาท',
+  },
+  {
+    legacy: 'ค่าของสมนาคุณวิทยากร จำนวน ...... ชิ้น',
+    current: 'ค่าของสมนาคุณวิทยากร จำนวน ...... ชิ้น ...... บาท',
+  },
+  {
+    legacy: 'ค่าของสมนาคุณในการดูงาน จำนวน ...... แห่ง(ไม่เกิน ๑,๕๐๐ ต่อแห่ง)',
+    current: 'ค่าของสมนาคุณในการดูงาน จำนวน ...... แห่ง(ไม่เกิน ๑,๕๐๐ ต่อแห่ง) ...... บาท',
+  },
+  {
+    legacy: 'ค่าจ้างแปลเอกสาร จำนวน ...... แผ่น',
+    current: 'ค่าจ้างแปลเอกสาร จำนวน ...... แผ่น ...... บาท',
+  },
+  {
+    legacy: 'ค่าใช้จ่ายในพิธีเปิด - ปิด',
+    current: 'ค่าใช้จ่ายในพิธีเปิด - ปิด ...... บาท',
+  },
+  {
+    legacy: 'ค่าตอบแทนปฏิบัติงานนอกเวลาราชการ',
+    current: 'ค่าตอบแทนปฏิบัติงานนอกเวลาราชการ ...... บาท',
+  },
+  {
+    legacy: 'ค่าจัดทำ/วัสดุ ประชาสัมพันธ์',
+    current: 'ค่าจัดทำ/วัสดุ ประชาสัมพันธ์ ...... บาท',
+  },
+  {
+    legacy: 'ค่าจ้างเหมาจัดสถานที่',
+    current: 'ค่าจ้างเหมาจัดสถานที่ ...... บาท',
+  },
+];
+
+const PARSED_LEGACY_TEMPLATES = LEGACY_OPTION_TO_CURRENT.map(({ legacy, current }) => ({
+  legacyParsed: parseTemplateString(legacy),
+  currentParsed: parseTemplateString(current),
+}));
 
 interface MatchedBudgetItem {
   template: string;
@@ -56,14 +131,6 @@ function matchBudgetDetailTemplate(itemText: string): MatchedBudgetItem | null {
       }
       continue;
     }
-    if (parsed.template === BUDGET_DETAIL_OPTIONS[2] && itemText === 'ค่าวัสดุ/อุปกรณ์') {
-      return {
-        template: parsed.template,
-        literals: parsed.literals,
-        dots: parsed.dots,
-        values: [''],
-      };
-    }
     const match = itemText.match(parsed.regex);
     if (match) {
       const values = parsed.dots.map((_, idx) => {
@@ -78,6 +145,24 @@ function matchBudgetDetailTemplate(itemText: string): MatchedBudgetItem | null {
       };
     }
   }
+
+  for (const { legacyParsed, currentParsed } of PARSED_LEGACY_TEMPLATES) {
+    const match = itemText.match(legacyParsed.regex);
+    if (match) {
+      const legacyVals = legacyParsed.dots.map((_, idx) => {
+        const raw = match[idx + 1] ?? '';
+        return /^\.{2,}$/.test(raw) ? '' : raw;
+      });
+      const paddedVals = currentParsed.dots.map((_, idx) => legacyVals[idx] ?? '');
+      return {
+        template: currentParsed.template,
+        literals: currentParsed.literals,
+        dots: currentParsed.dots,
+        values: paddedVals,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -114,18 +199,40 @@ function parseNumericSlot(raw: string | undefined): number {
   return Number.isFinite(num) && num >= 0 ? num : 0;
 }
 
-const SPEAKER_FEE_TEMPLATE = BUDGET_DETAIL_OPTIONS[10];
+const SPEAKER_FEE_TEMPLATE =
+  'ค่าสมนาคุณวิทยากร ภายนอกภาครัฐ (บรรยาย/ปฏิบัติ) จำนวน.....ชม.ๆ ละ.....บาท เป็นเงิน.....บาท';
 
 const BUDGET_AMOUNT_FORMULAS = new Map<string, (vals: number[]) => number>([
-  [BUDGET_DETAIL_OPTIONS[0], (v) => v[0] * v[1] * v[2]],
-  [BUDGET_DETAIL_OPTIONS[1], (v) => v[0] * v[1] * v[2]],
-  [BUDGET_DETAIL_OPTIONS[2], (v) => v[0]],
-  [BUDGET_DETAIL_OPTIONS[3], (v) => v[0] * v[1] * v[2]],
-  [BUDGET_DETAIL_OPTIONS[4], (v) => v[0]],
+  // 1. ค่าวิทยากร
   [SPEAKER_FEE_TEMPLATE, (v) => (v[2] > 0 ? v[2] : v[0] * v[1])],
-  [BUDGET_DETAIL_OPTIONS[15], (v) => v[1] * v[2] * v[3]],
-  [BUDGET_DETAIL_OPTIONS[20], (v) => v[0] * v[1] * v[2]],
-  [BUDGET_DETAIL_OPTIONS[21], (v) => v[0] * v[1] * v[2]],
+  ['ค่าเดินทางสำหรับวิทยากร ...... บาท', (v) => v[0]],
+  ['ค่าที่พักสำหรับวิทยากร ...... คืน ๆ ละ ...... บาท', (v) => v[0] * v[1]],
+  ['ค่าของสมนาคุณวิทยากร จำนวน ...... ชิ้น ...... บาท', (v) => v[1]],
+  ['ค่าชดเชยน้ำมันเชื้อเพลิง (รถส่วนบุคคลวิทยากร) ...... บาท', (v) => v[0]],
+  // 2. ค่าอาหาร
+  ['ค่าอาหารกลางวัน จำนวน ...... มื้อ ๆ ละ ...... บาท จำนวน ...... คน', (v) => v[0] * v[1] * v[2]],
+  ['ค่าอาหารว่างและเครื่องดื่ม จำนวน ......  มื้อ ๆ ละ ...... บาท จำนวน ...... คน', (v) => v[0] * v[1] * v[2]],
+  ['ค่าอาหารครบทุกมื้อ ....... วัน ๆ ละ ...... บาท/คน จำนวน ...... คน', (v) => v[0] * v[1] * v[2]],
+  ['ค่าอาหารไม่ครบทุกมื้อ ....... วัน ๆละ ...... บาท/คน จำนวน ...... คน', (v) => v[0] * v[1] * v[2]],
+  // 3. ค่าสถานที่
+  ['ค่าเช่าสถานที่ จำนวน ...... วัน ...... บาท', (v) => v[1]],
+  ['ค่าจ้างเหมาจัดสถานที่ ...... บาท', (v) => v[0]],
+  // 4. ค่าใช้จ่ายอื่น ๆ
+  ['ค่าวัสดุ/อุปกรณ์ จำนวน ...... บาท', (v) => v[0]],
+  ['ค่าเบี้ยเลี้ยง ...... วัน ๆ ละ ......... บาท จำนวน ........ คน', (v) => v[0] * v[1] * v[2]],
+  ['ค่าตอบแทนคณะกรรมการตัดสินการประกวด จำนวน ...... บาทต่อวัน', (v) => v[0]],
+  ['ค่าจัดทำป้ายโครงการ จำนวน ...... ป้าย ...... บาท', (v) => v[1]],
+  ['ค่าจัดทำป้ายประชาสัมพันธ์ จำนวน ...... ป้าย ...... บาท', (v) => v[1]],
+  ['ค่าโล่รางวัล จำนวน ...... รางวัล ...... บาท', (v) => v[1]],
+  ['ค่าเงินรางวัล จำนวน ...... รางวัล ...... บาท', (v) => v[1]],
+  ['ค่าจ้างที่ปรึกษา ...... บาท', (v) => v[0]],
+  ['ค่าของสมนาคุณในการดูงาน จำนวน ...... แห่ง(ไม่เกิน ๑,๕๐๐ ต่อแห่ง) ...... บาท', (v) => v[1]],
+  ['ค่าจ้างเหมารถยนต์ขนาดไม่เกิน ...... ที่นั่งจำนวน ...... คัน ...... วัน ๆ ละ ...... บาท', (v) => v[1] * v[2] * v[3]],
+  ['ค่าจ้างแปลเอกสาร จำนวน ...... แผ่น ...... บาท', (v) => v[1]],
+  ['ค่าใช้จ่ายในพิธีเปิด - ปิด ...... บาท', (v) => v[0]],
+  ['ค่าตอบแทนปฏิบัติงานนอกเวลาราชการ ...... บาท', (v) => v[0]],
+  ['ค่าจัดทำ/วัสดุ ประชาสัมพันธ์ ...... บาท', (v) => v[0]],
+  ['ค่าชดเชยน้ำมันเชื้อเพลิง (รถส่วนบุคคลเจ้าหน้าที่) ...... บาท', (v) => v[0]],
 ]);
 
 export function calculateBudgetDetailItemAmount(itemText: string): number {
@@ -284,17 +391,23 @@ export function BudgetDetailMultiSelect({
     setCustomText('');
   };
 
-  const filteredOptions = useMemo(() => {
-    if (!searchQuery.trim()) return BUDGET_DETAIL_OPTIONS;
-    const q = searchQuery.toLowerCase();
-    return BUDGET_DETAIL_OPTIONS.filter((opt) => opt.toLowerCase().includes(q));
+  const filteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return BUDGET_DETAIL_GROUPS.map((group) => ({
+      ...group,
+      options: q
+        ? group.options.filter(
+            (opt) => opt.toLowerCase().includes(q) || group.label.toLowerCase().includes(q)
+          )
+        : group.options,
+    })).filter((group) => group.options.length > 0);
   }, [searchQuery]);
 
-  // Combine default options and any custom items (not matching a built-in template)
-  const allKnownOptions = useMemo(() => {
-    const customOnly = selectedItems.filter((item) => !matchBudgetDetailTemplate(item));
-    return [...customOnly, ...BUDGET_DETAIL_OPTIONS];
-  }, [selectedItems]);
+  // Custom items that do not match any built-in template
+  const customOnlyOptions = useMemo(
+    () => selectedItems.filter((item) => !matchBudgetDetailTemplate(item)),
+    [selectedItems]
+  );
 
   return (
     <div className={`space-y-1.5 ${className}`}>
@@ -462,15 +575,32 @@ export function BudgetDetailMultiSelect({
             ? '-- เลือกรายละเอียด (เลือกได้หลายข้อ) --'
             : `+ เลือกเพิ่มเป็นลำดับที่ ${selectedItems.length + 1}...`}
         </option>
-        {allKnownOptions.map((opt) => {
-          const orderIndex = findSelectedIndexForOption(opt);
-          const isSelected = orderIndex !== -1;
-          return (
-            <option key={opt} value={opt}>
-              {isSelected ? `✓ [ลำดับที่ ${orderIndex + 1}] ${opt}` : opt}
-            </option>
-          );
-        })}
+        {customOnlyOptions.length > 0 && (
+          <optgroup label="รายการที่ระบุเพิ่มเติม">
+            {customOnlyOptions.map((opt) => {
+              const orderIndex = findSelectedIndexForOption(opt);
+              const isSelected = orderIndex !== -1;
+              return (
+                <option key={opt} value={opt}>
+                  {isSelected ? `✓ [ลำดับที่ ${orderIndex + 1}] ${opt}` : opt}
+                </option>
+              );
+            })}
+          </optgroup>
+        )}
+        {BUDGET_DETAIL_GROUPS.map((group) => (
+          <optgroup key={group.id} label={group.label}>
+            {group.options.map((opt) => {
+              const orderIndex = findSelectedIndexForOption(opt);
+              const isSelected = orderIndex !== -1;
+              return (
+                <option key={opt} value={opt}>
+                  {isSelected ? `✓ [ลำดับที่ ${orderIndex + 1}] ${opt}` : opt}
+                </option>
+              );
+            })}
+          </optgroup>
+        ))}
       </select>
 
       {/* Quick Toggle for Multi-select Checklist Panel */}
@@ -513,35 +643,44 @@ export function BudgetDetailMultiSelect({
             }`}
           />
 
-          <div className="max-h-64 overflow-y-auto space-y-1 divide-y divide-slate-100">
-            {filteredOptions.map((opt) => {
-              const orderIndex = findSelectedIndexForOption(opt);
-              const isSelected = orderIndex !== -1;
-              return (
-                <label
-                  key={opt}
-                  className={`flex items-start gap-2.5 p-2 rounded cursor-pointer transition-colors ${
-                    isSelected ? 'bg-blue-50/80' : 'hover:bg-slate-100'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    disabled={disabled}
-                    onChange={() => handleToggleItem(opt)}
-                    className="mt-1 rounded border-slate-300 text-blue-700 focus:ring-blue-600 shrink-0"
-                  />
-                  <div className="flex-1 leading-relaxed">
-                    <span className="text-slate-800">{opt}</span>
-                  </div>
-                  {isSelected && (
-                    <span className="shrink-0 px-2 py-0.5 text-xs font-bold font-mono text-blue-700 bg-blue-100 rounded-full">
-                      ลำดับที่ {orderIndex + 1}
-                    </span>
-                  )}
-                </label>
-              );
-            })}
+          <div className="max-h-64 overflow-y-auto space-y-2.5">
+            {filteredGroups.map((group) => (
+              <div key={group.id} className="space-y-1">
+                <div className="px-2 py-1 text-xs font-semibold text-blue-900 bg-blue-50/70 rounded border border-blue-100">
+                  {group.label}
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {group.options.map((opt) => {
+                    const orderIndex = findSelectedIndexForOption(opt);
+                    const isSelected = orderIndex !== -1;
+                    return (
+                      <label
+                        key={opt}
+                        className={`flex items-start gap-2.5 p-2 rounded cursor-pointer transition-colors ${
+                          isSelected ? 'bg-blue-50/80' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={disabled}
+                          onChange={() => handleToggleItem(opt)}
+                          className="mt-1 rounded border-slate-300 text-blue-700 focus:ring-blue-600 shrink-0"
+                        />
+                        <div className="flex-1 leading-relaxed">
+                          <span className="text-slate-800">{opt}</span>
+                        </div>
+                        {isSelected && (
+                          <span className="shrink-0 px-2 py-0.5 text-xs font-bold font-mono text-blue-700 bg-blue-100 rounded-full">
+                            ลำดับที่ {orderIndex + 1}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
 
           {/* Custom text input */}

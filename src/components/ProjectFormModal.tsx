@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Save, Search, X } from 'lucide-react';
 import { findMissionGroupForUnit, MISSION_GROUPS } from '../data/organizationUnits';
 import {
   calculatePlanDetailsBudget,
@@ -50,7 +50,8 @@ export function ProjectFormModal({
   const [step3Date, setStep3Date] = useState(getTodayIsoDate());
   const [step3Note, setStep3Note] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
+  const [savingAction, setSavingAction] = useState<'draft' | 'submit' | null>(null);
+  const isSaving = savingAction !== null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -183,8 +184,7 @@ export function ProjectFormModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitForm = async (saveAsDraft: boolean) => {
     if (!missionGroup.trim()) {
       setErrorMessage('กรุณาเลือกกลุ่มภารกิจก่อน');
       return;
@@ -211,7 +211,7 @@ export function ProjectFormModal({
       return;
     }
 
-    setIsSaving(true);
+    setSavingAction(saveAsDraft ? 'draft' : 'submit');
     setErrorMessage('');
 
     try {
@@ -249,13 +249,14 @@ export function ProjectFormModal({
             planDetails,
             fiscalYear: fiscalYear.trim(),
             budgetAmount: numericBudget,
-            step3_projectApproval: startStep3InProgress
-              ? {
-                  status: 'in_progress',
-                  date: step3Date,
-                  note: step3Note.trim(),
-                }
-              : createEmptyStep(),
+            step3_projectApproval:
+              !saveAsDraft && startStep3InProgress
+                ? {
+                    status: 'in_progress',
+                    date: step3Date,
+                    note: step3Note.trim(),
+                  }
+                : createEmptyStep(),
             step4_finance: createEmptyStep(),
             step5_legal: createEmptyStep(),
             step6_director: createEmptyStep(),
@@ -274,8 +275,13 @@ export function ProjectFormModal({
     } catch (err) {
       setErrorMessage(formatFirestoreErrorMessage(err));
     } finally {
-      setIsSaving(false);
+      setSavingAction(null);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitForm(false);
   };
 
   return (
@@ -513,23 +519,35 @@ export function ProjectFormModal({
             </p>
           )}
 
-          <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-3">
+          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-[16px] font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              disabled={isSaving}
+              className="px-4 py-2 text-[16px] font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
             >
               ยกเลิก
             </button>
+            {!editingProject && (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => void submitForm(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-[16px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Save className="w-4 h-4 shrink-0" />
+                <span>{savingAction === 'draft' ? 'กำลังบันทึก...' : 'บันทึก'}</span>
+              </button>
+            )}
             <button
               type="submit"
               disabled={isSaving}
               className="px-4 py-2 text-[16px] font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
             >
-              {isSaving
+              {savingAction === 'submit'
                 ? 'กำลังบันทึก...'
                 : editingProject
-                  ? 'บันทึกข้อมูล'
+                  ? 'บันทึก'
                   : 'จัดส่งแผนเข้าสู่ระบบ'}
             </button>
           </div>
