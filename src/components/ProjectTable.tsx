@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleDashed,
   Clock,
+  FileSpreadsheet,
   Pencil,
   Printer,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ interface ProjectTableProps {
   projects: ProjectRecord[];
   onSelectProject: (project: ProjectRecord, focusStep?: StepKey) => void;
   onEditProject?: (project: ProjectRecord) => void;
+  onExportExcelProject?: (project: ProjectRecord) => void;
   onPrintProject?: (project: ProjectRecord) => void;
   canEditProject?: (project: ProjectRecord) => boolean;
   pastelTheme?: boolean;
@@ -35,12 +37,14 @@ function RowActionMenu({
   canEdit,
   pastelTheme,
   onEdit,
+  onExportExcel,
   onPrint,
 }: {
   project: ProjectRecord;
   canEdit: boolean;
   pastelTheme: boolean;
   onEdit?: (project: ProjectRecord) => void;
+  onExportExcel?: (project: ProjectRecord) => void;
   onPrint?: (project: ProjectRecord) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -48,11 +52,12 @@ function RowActionMenu({
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
+  const menuWidth = 200;
+
   const updatePosition = () => {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const menuWidth = 148;
-    const estimatedHeight = 88;
+    const estimatedHeight = 128;
     const spaceBelow = window.innerHeight - rect.bottom;
     const top =
       spaceBelow < estimatedHeight && rect.top > estimatedHeight
@@ -126,7 +131,7 @@ function RowActionMenu({
           <div
             ref={menuRef}
             role="menu"
-            style={{ top: menuPos.top, left: menuPos.left, width: 148 }}
+            style={{ top: menuPos.top, left: menuPos.left, width: menuWidth }}
             onClick={(e) => e.stopPropagation()}
             className="fixed z-50 bg-white border border-slate-200 rounded-lg shadow-lg py-1 font-sans text-xs text-slate-800"
           >
@@ -142,8 +147,23 @@ function RowActionMenu({
                 }}
                 className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                <Pencil className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                <Pencil className="w-3.5 h-3.5 text-slate-600 shrink-0" aria-hidden="true" />
                 <span>แก้ไข</span>
+              </button>
+            )}
+            {onExportExcel && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onExportExcel(project);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-left text-emerald-800 hover:bg-emerald-50/70 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                <span>ส่งออก Excel (แบบฟอร์ม)</span>
               </button>
             )}
             {onPrint && (
@@ -155,10 +175,10 @@ function RowActionMenu({
                   setIsOpen(false);
                   onPrint(project);
                 }}
-                className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+                className="w-full flex items-center gap-2 px-3 py-2 text-left text-blue-800 hover:bg-blue-50/70 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Printer className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
-                <span>พิมพ์PDF</span>
+                <Printer className="w-3.5 h-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                <span>พิมพ์ / PDF</span>
               </button>
             )}
           </div>,
@@ -222,11 +242,12 @@ export function ProjectTable({
   projects,
   onSelectProject,
   onEditProject,
+  onExportExcelProject,
   onPrintProject,
   canEditProject,
   pastelTheme = false,
 }: ProjectTableProps) {
-  const showActions = Boolean(onEditProject || onPrintProject);
+  const showActions = Boolean(onEditProject || onExportExcelProject || onPrintProject);
   return (
     <div
       className={`rounded-xl overflow-hidden border ${
@@ -378,6 +399,7 @@ export function ProjectTable({
                       }
                       pastelTheme={pastelTheme}
                       onEdit={onEditProject}
+                      onExportExcel={onExportExcelProject}
                       onPrint={onPrintProject}
                     />
                   </td>

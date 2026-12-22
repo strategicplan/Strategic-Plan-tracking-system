@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
-  Download,
   FileSpreadsheet,
   KeyRound,
   Lock,
@@ -23,7 +22,10 @@ import { ProjectDetailDrawer } from './components/ProjectDetailDrawer';
 import { ProjectFormModal } from './components/ProjectFormModal';
 import { ProjectTable } from './components/ProjectTable';
 import { SummaryMetrics } from './components/SummaryMetrics';
-import { exportProjectsBatchToExcel } from './utils/exportPlanExcel';
+import {
+  exportProjectsBatchToExcel,
+  exportProjectToExcel,
+} from './utils/exportPlanExcel';
 import {
   clearInMemoryAdminSession,
   fetchAdminStatus,
@@ -57,9 +59,7 @@ import {
 } from './services/projectService';
 import {
   getActiveStepInfo,
-  OVERALL_STATUS_META,
   STEP_DEFINITIONS,
-  STEP_STATUS_META,
   type OverallStatus,
   type ProjectDraft,
   type ProjectRecord,
@@ -368,6 +368,15 @@ export default function App() {
     }
   };
 
+  const handleExportSingleExcel = async (project: ProjectRecord) => {
+    setIsExportingExcel(true);
+    try {
+      await exportProjectToExcel(project);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   const handlePrintPdf = (targets: ProjectRecord[]) => {
     if (targets.length === 0) return;
     setPrintQueue(targets);
@@ -534,83 +543,6 @@ export default function App() {
         goal: nextGoal,
       },
     });
-  };
-
-  const handleExportCsv = () => {
-    const headers = [
-      'ประเภทแผน (แบบฟอร์ม)',
-      'ชื่อโครงการ/แผนงาน',
-      'รหัส/เลขที่หนังสือ',
-      'กลุ่มภารกิจ',
-      'กลุ่มงาน/งาน',
-      'ผู้จัดส่งแผน',
-      'ปีงบประมาณ',
-      'จำนวนเงินโครงการ (บาท)',
-      '1. ขออนุมัติโครงการ/แผนงาน',
-      '1. วันที่/หมายเหตุ',
-      '2. การเงิน',
-      '2. วันที่/หมายเหตุ',
-      '3. นิติกร',
-      '3. วันที่/หมายเหตุ',
-      '4. ผอ. อนุมัติ',
-      '4. วันที่/หมายเหตุ',
-      '5. สสจ.',
-      '5. วันที่/หมายเหตุ',
-      '6. หน่วยงานรับคืน (1)',
-      '6. วันที่/หมายเหตุ',
-      '7. ขอดำเนินการ',
-      '7. วันที่/หมายเหตุ',
-      '8. หน่วยงานรับคืน (2)',
-      '8. วันที่/หมายเหตุ',
-      '9. ส่งสรุปการเงิน',
-      '9. วันที่/หมายเหตุ',
-      '9.1 จำนวนเงินที่ส่งการเงิน (บาท)',
-      '9.2 การเงินรับ ลงวันที่',
-      'สถานะภาพรวม',
-    ];
-
-    const escapeCsv = (val: string | number) => {
-      const str = String(val ?? '');
-      if (str.includes('"') || str.includes(',') || str.includes('\n')) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    };
-
-    const rows = filteredProjects.map((p) => {
-      const stepCols = STEP_DEFINITIONS.flatMap((def) => {
-        const s = p[def.key];
-        const statusLabel = STEP_STATUS_META[s.status].label;
-        const detail = [s.date, s.note].filter(Boolean).join(' / ');
-        return [statusLabel, detail];
-      });
-      return [
-        getPlanTemplateMeta(p.planType).title,
-        p.projectName,
-        p.projectCode,
-        p.missionGroup,
-        p.responsibleUnit,
-        p.submitterName,
-        p.fiscalYear,
-        p.budgetAmount.toFixed(2),
-        ...stepCols,
-        p.submittedFinanceAmount.toFixed(2),
-        p.financeReceivedDate,
-        OVERALL_STATUS_META[p.overallStatus].label,
-      ].map(escapeCsv);
-    });
-
-    const csvContent =
-      '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `project-tracking-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   if (!authReady) {
@@ -1051,18 +983,6 @@ export default function App() {
                   <Printer className="w-3.5 h-3.5" />
                   <span>พิมพ์ / PDF</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                    isAdminModeActive
-                      ? 'text-rose-800 bg-rose-50/75 border-rose-200 hover:bg-rose-100'
-                      : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>CSV</span>
-                </button>
               </div>
             )}
           </div>
@@ -1187,6 +1107,9 @@ export default function App() {
             onEditProject={(project) => {
               setEditingProject(project);
               setIsFormOpen(true);
+            }}
+            onExportExcelProject={(project) => {
+              void handleExportSingleExcel(project);
             }}
             onPrintProject={(project) => {
               setPreviewProjectIds([project.id]);
