@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, FileSpreadsheet, Printer, X } from 'lucide-react';
+import { ArrowLeft, Check, FileSpreadsheet, Printer } from 'lucide-react';
 import { getPlanTemplateMeta } from '../data/planTemplates';
 import type { ProjectRecord } from '../types/project';
 import { exportProjectsBatchToExcel, exportProjectToExcel } from '../utils/exportPlanExcel';
@@ -68,16 +68,12 @@ export function PlanExportPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4 print:hidden"
+      className="fixed inset-0 z-[60] bg-white print:hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-preview-title"
-      onClick={onClose}
     >
-      <div
-        className="bg-white border border-slate-200 rounded-xl w-full max-w-[1280px] max-h-[94vh] flex flex-col shadow-xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="bg-white w-full h-full flex flex-col overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <h2 id="export-preview-title" className="text-base font-semibold text-slate-900">
@@ -123,10 +119,11 @@ export function PlanExportPreviewModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="ปิดหน้าต่างตัวอย่าง"
-              className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              aria-label="กลับ"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>กลับ</span>
             </button>
           </div>
         </div>
@@ -138,7 +135,7 @@ export function PlanExportPreviewModal({
         )}
 
         <div className="flex-1 overflow-auto bg-slate-100 p-4 sm:p-6">
-          <div className="mx-auto max-w-[1160px] space-y-6">
+          <div className="mx-auto w-full max-w-[1600px] space-y-6">
             {projects.map((project, idx) => {
               const editable = canEditProject
                 ? canEditProject(project)

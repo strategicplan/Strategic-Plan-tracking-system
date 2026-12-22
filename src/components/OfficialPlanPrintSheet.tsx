@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
 import {
   BUDGET_DETAIL_OPTIONS,
   BUDGET_SOURCE_OPTIONS,
@@ -215,12 +214,12 @@ function Plan1DurationCell({
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
           aria-haspopup="dialog"
-          className="w-full flex items-center justify-between gap-1 px-1.5 py-1 text-left bg-white border border-slate-300 rounded hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+          title="คลิกเพื่อแก้ไขระยะเวลาดำเนินการ"
+          className="w-full text-left bg-transparent border-0 p-0 focus:outline-none focus:underline cursor-pointer"
         >
-          <span className={`break-words leading-tight ${displayValue ? 'text-black font-medium' : 'text-slate-500'}`}>
+          <span className={`break-words leading-tight ${displayValue ? 'text-black' : 'text-slate-500'}`}>
             {displayValue || 'วว เดือน ปี พ.ศ.'}
           </span>
-          <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
         </button>
 
         {isOpen && (
@@ -625,6 +624,79 @@ function Plan1ResponsibleCell({
   );
 }
 
+function stripLeadingNumber(text: string): string {
+  return text.replace(/^\s*\d+\.\s*/, '').trim();
+}
+
+function Plan1HeaderSelectCell({
+  label,
+  placeholder,
+  value,
+  options,
+  hasCustomValue,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  options: readonly string[];
+  hasCustomValue: boolean;
+  onChange?: (nextValue: string) => void;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const displayValue = stripLeadingNumber(value);
+
+  if (!onChange) {
+    return <span className="whitespace-pre-line break-words">{displayValue}</span>;
+  }
+
+  return (
+    <>
+      <div className="hidden print:block whitespace-pre-line break-words">{displayValue}</div>
+      {!isEditing ? (
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={label}
+          title={`คลิกเพื่อ${label}`}
+          onClick={() => setIsEditing(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setIsEditing(true);
+            }
+          }}
+          className={`print:hidden whitespace-pre-line break-words cursor-pointer focus:outline-none focus:underline ${
+            displayValue ? 'text-black' : 'text-slate-500'
+          }`}
+        >
+          {displayValue || placeholder}
+        </div>
+      ) : (
+        <select
+          autoFocus
+          aria-label={label}
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setIsEditing(false);
+          }}
+          onBlur={() => setIsEditing(false)}
+          className="print:hidden w-full font-form text-[16pt] leading-[1.2] text-black bg-white border border-slate-300 rounded px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+        >
+          <option value="">{placeholder}</option>
+          {hasCustomValue && <option value={value}>{stripLeadingNumber(value)}</option>}
+          {options.map((opt) => (
+            <option key={opt} value={opt}>
+              {stripLeadingNumber(opt)}
+            </option>
+          ))}
+        </select>
+      )}
+    </>
+  );
+}
+
 function Plan1Sheet({
   project,
   details,
@@ -645,8 +717,9 @@ function Plan1Sheet({
   onUpdateHeaderStrategy?: (nextStrategy: string) => void;
   onUpdateHeaderGoal?: (nextGoal: string) => void;
 }) {
-  const unitLabel = project.responsibleUnit || '............................';
-  const yearLabel = details.header.budgetYear || project.fiscalYear || '2568-2569 (15 เดือน)';
+  const rawUnit = project.responsibleUnit?.trim() || '';
+  const unitLabel = rawUnit ? rawUnit.replace(/^กลุ่มงาน\s*/, '') : '........';
+  const yearLabel = '2570-2571 (15 เดือน)';
   const items = details.items.length > 0 ? details.items : [{} as PlanItemMap];
   const rowCount = items.length;
   const isTailEmpty = (predicate: (it: PlanItemMap) => boolean): boolean =>
@@ -673,7 +746,7 @@ function Plan1Sheet({
   return (
     <div className="space-y-2 leading-[1.2]">
       <div className="text-center font-bold">
-        แผนปฏิบัติการกลุ่มงาน {unitLabel} ประจำปีงบประมาณ พ.ศ. {yearLabel}
+        แผนปฏิบัติการกลุ่มงาน{unitLabel} ประจำปีงบประมาณ พ.ศ. {yearLabel}
       </div>
 
       <table className="w-full border-collapse border border-black table-fixed">
@@ -695,57 +768,27 @@ function Plan1Sheet({
           <tr className="bg-[#DDEBF7]">
             <td className="border border-black px-1.5 py-1 font-bold">ยุทธศาสตร์</td>
             <td colSpan={9} className="border border-black px-2 py-1">
-              {onUpdateHeaderStrategy ? (
-                <>
-                  <div className="hidden print:block">{currentStrategy}</div>
-                  <select
-                    aria-label="เลือกยุทธศาสตร์"
-                    value={currentStrategy}
-                    onChange={(e) => onUpdateHeaderStrategy(e.target.value)}
-                    className="print:hidden w-full font-form text-[16pt] leading-[1.2] text-black bg-white border border-slate-300 rounded px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
-                  >
-                    <option value="">-- เลือกยุทธศาสตร์ --</option>
-                    {hasCustomStrategy && (
-                      <option value={currentStrategy}>{currentStrategy}</option>
-                    )}
-                    {STRATEGY_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              ) : (
-                currentStrategy
-              )}
+              <Plan1HeaderSelectCell
+                label="เลือกยุทธศาสตร์"
+                placeholder="-- เลือกยุทธศาสตร์ --"
+                value={currentStrategy}
+                options={STRATEGY_OPTIONS}
+                hasCustomValue={hasCustomStrategy}
+                onChange={onUpdateHeaderStrategy}
+              />
             </td>
           </tr>
           <tr className="bg-[#FCE4D6]">
             <td className="border border-black px-1.5 py-1 font-bold">เป้าประสงค์</td>
             <td colSpan={9} className="border border-black px-2 py-1">
-              {onUpdateHeaderGoal ? (
-                <>
-                  <div className="hidden print:block">{currentGoal}</div>
-                  <select
-                    aria-label="เลือกเป้าประสงค์"
-                    value={currentGoal}
-                    onChange={(e) => onUpdateHeaderGoal(e.target.value)}
-                    className="print:hidden w-full font-form text-[16pt] leading-[1.2] text-black bg-white border border-slate-300 rounded px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
-                  >
-                    <option value="">-- เลือกเป้าประสงค์ --</option>
-                    {hasCustomGoal && (
-                      <option value={currentGoal}>{currentGoal}</option>
-                    )}
-                    {GOAL_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              ) : (
-                currentGoal
-              )}
+              <Plan1HeaderSelectCell
+                label="เลือกเป้าประสงค์"
+                placeholder="-- เลือกเป้าประสงค์ --"
+                value={currentGoal}
+                options={GOAL_OPTIONS}
+                hasCustomValue={hasCustomGoal}
+                onChange={onUpdateHeaderGoal}
+              />
             </td>
           </tr>
           <tr className="bg-[#F2DCDB]">
@@ -866,14 +909,6 @@ function Plan1Sheet({
           })}
         </tbody>
       </table>
-
-      <div className="text-red-600 font-bold pt-1">
-        * ถ้ามีมากกว่า 1 แผนงาน/โครงการ ให้เพิ่ม ชีทงาน แยกออกมา
-      </div>
-      <div className="grid grid-cols-10 border border-black bg-[#9BC2E6] font-bold">
-        <div className="col-span-4 px-2 py-0.5 border-r border-black">**ยุทธศาสตร์</div>
-        <div className="col-span-6 px-2 py-0.5">***เป้าประสงค์</div>
-      </div>
     </div>
   );
 }

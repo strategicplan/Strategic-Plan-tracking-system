@@ -1177,9 +1177,19 @@ export default function App() {
           <ProjectTable
             projects={filteredProjects}
             pastelTheme={isAdminModeActive}
+            canEditProject={(project) =>
+              project.overallStatus !== 'archived' && canEditPreviewProject(project)
+            }
             onSelectProject={(project, step) => {
               setSelectedProjectId(project.id);
               setFocusStep(step ?? null);
+            }}
+            onEditProject={(project) => {
+              setEditingProject(project);
+              setIsFormOpen(true);
+            }}
+            onPrintProject={(project) => {
+              setPreviewProjectIds([project.id]);
             }}
           />
         ) : viewMode === 'cards' ? (

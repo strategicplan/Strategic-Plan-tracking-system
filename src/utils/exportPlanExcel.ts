@@ -172,12 +172,13 @@ function buildPlan1Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details:
     { width: 20 }, // 10. ผู้รับผิดชอบ
   ];
 
-  const unitLabel = project.responsibleUnit || '............................';
-  const yearLabel = details.header.budgetYear || project.fiscalYear || '2568-2569 (15 เดือน)';
+  const rawUnit = project.responsibleUnit?.trim() || '';
+  const unitLabel = rawUnit ? rawUnit.replace(/^กลุ่มงาน\s*/, '') : '........';
+  const yearLabel = '2570-2571 (15 เดือน)';
 
   ws.mergeCells(1, 1, 1, 10);
   const titleCell = ws.getCell(1, 1);
-  titleCell.value = `แผนปฏิบัติการกลุ่มงาน ${unitLabel}   ประจำปีงบประมาณ พ.ศ. ${yearLabel}`;
+  titleCell.value = `แผนปฏิบัติการกลุ่มงาน${unitLabel} ประจำปีงบประมาณ พ.ศ. ${yearLabel}`;
   applyCellStyle(titleCell, { bold: true, size: 16, align: 'center' });
   ws.getRow(1).height = 28;
 
@@ -201,9 +202,12 @@ function buildPlan1Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details:
     applyCellStyle(cell, { bold: true, size: 16, align: 'center', border: THIN_BORDER });
   });
 
+  const stripLeadingNumber = (text: string): string =>
+    text.replace(/^\s*\d+\.\s*/, '').trim();
+
   const metaRows: Array<{ label: string; value: string; fillArgb: string; boldValue?: boolean }> = [
-    { label: 'ยุทธศาสตร์', value: details.header.strategy, fillArgb: 'FFDDEBF7' },
-    { label: 'เป้าประสงค์', value: details.header.goal, fillArgb: 'FFFCE4D6' },
+    { label: 'ยุทธศาสตร์', value: stripLeadingNumber(details.header.strategy), fillArgb: 'FFDDEBF7' },
+    { label: 'เป้าประสงค์', value: stripLeadingNumber(details.header.goal), fillArgb: 'FFFCE4D6' },
     { label: 'แผนงาน', value: details.header.planTitle, fillArgb: 'FFF2DCDB' },
     {
       label: 'โครงการ',
@@ -362,27 +366,6 @@ function buildPlan1Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details:
       }
     });
   }
-
-  const noteRow = currentRow + rowCount + 1;
-  ws.mergeCells(noteRow, 1, noteRow, 10);
-  const noteCell = ws.getCell(noteRow, 1);
-  noteCell.value = '* ถ้ามีมากกว่า 1 แผนงาน/โครงการ ให้เพิ่ม ชีทงาน แยกออกมา';
-  applyCellStyle(noteCell, { bold: true, size: 16, colorArgb: 'FFDC2626' });
-  ws.getRow(noteRow).height = 24;
-
-  const legendRow = noteRow + 1;
-  ws.getRow(legendRow).height = 24;
-  ws.mergeCells(legendRow, 1, legendRow, 4);
-  const stratLegend = ws.getCell(legendRow, 1);
-  stratLegend.value = '**ยุทธศาสตร์';
-  applyCellStyle(stratLegend, { bold: true, size: 16, fillArgb: 'FF9BC2E6', border: THIN_BORDER });
-  applyBorderToRange(ws, legendRow, 1, legendRow, 4);
-
-  ws.mergeCells(legendRow, 5, legendRow, 10);
-  const goalLegend = ws.getCell(legendRow, 5);
-  goalLegend.value = '***เป้าประสงค์';
-  applyCellStyle(goalLegend, { bold: true, size: 16, fillArgb: 'FF9BC2E6', border: THIN_BORDER });
-  applyBorderToRange(ws, legendRow, 5, legendRow, 10);
 }
 
 function buildPlan2Or3Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details: PlanDetails) {

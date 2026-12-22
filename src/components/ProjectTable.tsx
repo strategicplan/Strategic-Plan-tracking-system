@@ -1,4 +1,14 @@
-import { AlertCircle, CheckCircle2, CircleDashed, Clock } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  CircleDashed,
+  Clock,
+  Pencil,
+  Printer,
+} from 'lucide-react';
 import { getPlanTemplateMeta } from '../data/planTemplates';
 import {
   formatCurrencyTHB,
@@ -14,7 +24,148 @@ import { OverallStatusText } from './StatusLabel';
 interface ProjectTableProps {
   projects: ProjectRecord[];
   onSelectProject: (project: ProjectRecord, focusStep?: StepKey) => void;
+  onEditProject?: (project: ProjectRecord) => void;
+  onPrintProject?: (project: ProjectRecord) => void;
+  canEditProject?: (project: ProjectRecord) => boolean;
   pastelTheme?: boolean;
+}
+
+function RowActionMenu({
+  project,
+  canEdit,
+  pastelTheme,
+  onEdit,
+  onPrint,
+}: {
+  project: ProjectRecord;
+  canEdit: boolean;
+  pastelTheme: boolean;
+  onEdit?: (project: ProjectRecord) => void;
+  onPrint?: (project: ProjectRecord) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updatePosition = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const menuWidth = 148;
+    const estimatedHeight = 88;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow < estimatedHeight && rect.top > estimatedHeight
+        ? rect.top - estimatedHeight - 4
+        : rect.bottom + 4;
+    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+    setMenuPos({ top, left });
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        buttonRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsOpen(false);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    const handleReposition = () => {
+      setIsOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', handleReposition);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', handleReposition);
+    };
+  }, [isOpen]);
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (isOpen) {
+            setIsOpen(false);
+          } else {
+            updatePosition();
+            setIsOpen(true);
+          }
+        }}
+        className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+          pastelTheme
+            ? 'bg-violet-50/70 border-violet-200 text-violet-800 hover:bg-violet-100/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500'
+            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600'
+        }`}
+      >
+        <span>จัดการ</span>
+        <ChevronDown className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
+      </button>
+
+      {isOpen &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ top: menuPos.top, left: menuPos.left, width: 148 }}
+            onClick={(e) => e.stopPropagation()}
+            className="fixed z-50 bg-white border border-slate-200 rounded-lg shadow-lg py-1 font-sans text-xs text-slate-800"
+          >
+            {onEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!canEdit}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onEdit(project);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                <span>แก้ไข</span>
+              </button>
+            )}
+            {onPrint && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  onPrint(project);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                <span>พิมพ์PDF</span>
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
+    </>
+  );
 }
 
 function MatrixStepCell({
@@ -70,8 +221,12 @@ function MatrixStepCell({
 export function ProjectTable({
   projects,
   onSelectProject,
+  onEditProject,
+  onPrintProject,
+  canEditProject,
   pastelTheme = false,
 }: ProjectTableProps) {
+  const showActions = Boolean(onEditProject || onPrintProject);
   return (
     <div
       className={`rounded-xl overflow-hidden border ${
@@ -115,9 +270,14 @@ export function ProjectTable({
               <th className="py-3.5 px-3 text-right whitespace-nowrap">
                 9.1 ส่งการเงิน
               </th>
-              <th className="py-3.5 pl-3 pr-5 whitespace-nowrap">
+              <th className={`py-3.5 pl-3 whitespace-nowrap ${showActions ? 'pr-3' : 'pr-5'}`}>
                 9.2 การเงินรับ ลงวันที่
               </th>
+              {showActions && (
+                <th className="py-3.5 pl-2 pr-4 text-center whitespace-nowrap">
+                  จัดการ
+                </th>
+              )}
             </tr>
           </thead>
           <tbody
@@ -201,9 +361,27 @@ export function ProjectTable({
                     ? formatCurrencyTHB(project.submittedFinanceAmount)
                     : '-'}
                 </td>
-                <td className="py-3 pl-3 pr-5 align-top font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
+                <td className={`py-3 pl-3 align-top font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap ${showActions ? 'pr-3' : 'pr-5'}`}>
                   {formatThaiDate(project.financeReceivedDate)}
                 </td>
+                {showActions && (
+                  <td
+                    className="py-2.5 pl-2 pr-4 align-top text-center whitespace-nowrap"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <RowActionMenu
+                      project={project}
+                      canEdit={
+                        canEditProject
+                          ? canEditProject(project)
+                          : project.overallStatus !== 'archived'
+                      }
+                      pastelTheme={pastelTheme}
+                      onEdit={onEditProject}
+                      onPrint={onPrintProject}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
