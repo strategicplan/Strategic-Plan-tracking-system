@@ -164,10 +164,10 @@ export function AdminAuthModal({
       aria-modal="true"
       aria-labelledby="admin-auth-modal-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+      <div className="bg-white border border-violet-200/80 rounded-xl w-full max-w-md shadow-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-violet-200/80 flex items-center justify-between gap-3 bg-gradient-to-r from-violet-50/90 via-rose-50/45 to-sky-50/90">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-200">
+            <div className="p-2 rounded-lg bg-violet-100 text-violet-700 border border-violet-200">
               {mode === 'change' ? (
                 <KeyRound className="w-4 h-4" />
               ) : (
@@ -175,7 +175,7 @@ export function AdminAuthModal({
               )}
             </div>
             <div>
-              <h2 id="admin-auth-modal-title" className="text-sm font-semibold text-slate-900">
+              <h2 id="admin-auth-modal-title" className="text-sm font-semibold text-violet-950">
                 {mode === 'change'
                   ? 'เปลี่ยนรหัสผู้ดูแลระบบ (แอดมิน)'
                   : isFirstRunSetup
@@ -195,7 +195,7 @@ export function AdminAuthModal({
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่าง"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-violet-100/70 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -334,7 +334,7 @@ export function AdminAuthModal({
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 rounded-lg hover:bg-violet-700 disabled:opacity-50 transition-colors"
                   >
                     <Lock className="w-3.5 h-3.5" />
                     <span>

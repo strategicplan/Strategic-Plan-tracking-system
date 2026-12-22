@@ -14,9 +14,14 @@ import { OverallStatusText } from './StatusLabel';
 interface ProjectCardGridProps {
   projects: ProjectRecord[];
   onSelectProject: (project: ProjectRecord, focusStep?: StepKey) => void;
+  pastelTheme?: boolean;
 }
 
-export function ProjectCardGrid({ projects, onSelectProject }: ProjectCardGridProps) {
+export function ProjectCardGrid({
+  projects,
+  onSelectProject,
+  pastelTheme = false,
+}: ProjectCardGridProps) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       {projects.map((project) => {
@@ -27,13 +32,21 @@ export function ProjectCardGrid({ projects, onSelectProject }: ProjectCardGridPr
           <article
             key={project.id}
             onClick={() => onSelectProject(project)}
-            className="bg-white border border-slate-200 rounded-xl p-5 hover:border-slate-300 transition-colors cursor-pointer flex flex-col justify-between gap-4"
+            className={`rounded-xl p-5 border transition-colors cursor-pointer flex flex-col justify-between gap-4 ${
+              pastelTheme
+                ? 'bg-white/95 border-violet-200/80 hover:border-violet-300'
+                : 'bg-white border-slate-200 hover:border-slate-300'
+            }`}
           >
             <div>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
-                    <span className="font-medium text-blue-700">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-slate-600 leading-relaxed">
+                    <span
+                      className={`font-medium ${
+                        pastelTheme ? 'text-violet-700' : 'text-blue-700'
+                      }`}
+                    >
                       {getPlanTemplateMeta(project.planType).shortTitle}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -63,14 +76,18 @@ export function ProjectCardGrid({ projects, onSelectProject }: ProjectCardGridPr
                       </>
                     )}
                   </div>
-                  <h3 className="mt-1.5 text-base font-semibold text-slate-900 leading-snug line-clamp-2">
+                  <h3 className="mt-1.5 text-base font-semibold text-slate-900 leading-relaxed line-clamp-2">
                     {project.projectName}
                   </h3>
                 </div>
                 <OverallStatusText status={project.overallStatus} />
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-3 gap-3 text-xs">
+              <div
+                className={`mt-4 pt-3 border-t grid grid-cols-3 gap-3 text-[13px] ${
+                  pastelTheme ? 'border-violet-100' : 'border-slate-100'
+                }`}
+              >
                 <div>
                   <span className="text-slate-500 block">จำนวนเงินโครงการ</span>
                   <span className="mt-0.5 block font-mono tabular-nums font-semibold text-slate-900">
@@ -111,12 +128,20 @@ export function ProjectCardGrid({ projects, onSelectProject }: ProjectCardGridPr
                   const s = project[stepDef.key];
                   const barColor =
                     s.status === 'completed'
-                      ? 'bg-emerald-600'
+                      ? pastelTheme
+                        ? 'bg-emerald-400'
+                        : 'bg-emerald-600'
                       : s.status === 'in_progress'
-                        ? 'bg-amber-500'
+                        ? pastelTheme
+                          ? 'bg-amber-300'
+                          : 'bg-amber-500'
                         : s.status === 'returned'
-                          ? 'bg-rose-600'
-                          : 'bg-slate-200';
+                          ? pastelTheme
+                            ? 'bg-rose-400'
+                            : 'bg-rose-600'
+                          : pastelTheme
+                            ? 'bg-violet-100'
+                            : 'bg-slate-200';
                   return (
                     <button
                       key={stepDef.key}
@@ -137,8 +162,16 @@ export function ProjectCardGrid({ projects, onSelectProject }: ProjectCardGridPr
                 })}
               </div>
 
-              <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-end">
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-700">
+              <div
+                className={`mt-3 pt-3 border-t flex items-center justify-end ${
+                  pastelTheme ? 'border-violet-100' : 'border-slate-100'
+                }`}
+              >
+                <span
+                  className={`inline-flex items-center gap-1 text-xs font-medium ${
+                    pastelTheme ? 'text-violet-700' : 'text-blue-700'
+                  }`}
+                >
                   <span>ดูรายละเอียดและอัปเดตสถานะ</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </span>

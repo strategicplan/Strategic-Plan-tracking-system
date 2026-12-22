@@ -300,14 +300,14 @@ export function ProjectFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="font-form text-[16px] leading-snug p-6 space-y-5 overflow-y-auto">
+        <form onSubmit={handleSubmit} className="font-sans text-[15px] leading-relaxed p-6 space-y-5 overflow-y-auto text-slate-800">
           {/* Step 1: Select Mission Group & Work Unit first */}
           <div className="space-y-3.5 pb-4 border-b border-slate-200">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-slate-800">
+              <h3 className="text-base font-semibold text-slate-900">
                 ขั้นตอนแรก: เลือกกลุ่มภารกิจ กลุ่มงาน และงาน
               </h3>
-              <span className="text-[16px] text-slate-500">ทั้งหมด 8 กลุ่มภารกิจ</span>
+              <span className="text-sm text-slate-600">ทั้งหมด 8 กลุ่มภารกิจ</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -398,21 +398,21 @@ export function ProjectFormModal({
           {/* Step 2: Select 1 of 7 PDF Plan Templates */}
           <div className="space-y-3 pb-4 border-b border-slate-200">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[16px] font-semibold text-slate-800">
+              <h3 className="text-base font-semibold text-slate-900">
                 ขั้นตอนที่ 2: เลือกรูปแบบแผนที่ต้องการลง (7 แผนตามแบบฟอร์ม PDF)
               </h3>
-              <span className="text-[16px] text-slate-500">ทั้งหมด 7 แบบฟอร์ม</span>
+              <span className="text-sm text-slate-600">ทั้งหมด 7 แบบฟอร์ม</span>
             </div>
 
             <div>
-              <label htmlFor="plan-type" className="block text-[16px] font-medium text-slate-700 mb-1.5">
+              <label htmlFor="plan-type" className="block text-[15px] font-medium text-slate-800 mb-1.5">
                 ประเภทแผนงาน / แบบฟอร์มคำขอ <span className="text-rose-600">*</span>
               </label>
               <select
                 id="plan-type"
                 value={planType}
                 onChange={(e) => handlePlanTypeChange(e.target.value as PlanType)}
-                className="w-full px-3 py-2 text-[16px] text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                className="w-full px-3 py-2 text-[15px] text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
               >
                 {PLAN_TEMPLATES.map((tpl) => (
                   <option key={tpl.type} value={tpl.type}>
@@ -420,7 +420,7 @@ export function ProjectFormModal({
                   </option>
                 ))}
               </select>
-              <p className="mt-1.5 text-[16px] text-slate-500">
+              <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
                 หัวข้อในแบบฟอร์ม: {selectedPlanTemplate.description}
               </p>
             </div>

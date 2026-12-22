@@ -19,17 +19,82 @@ interface AdminSessionPayload {
   exp: number;
 }
 
+interface StoredAdminSession {
+  username: string;
+  source: 'env' | 'claimed';
+  exp: number;
+}
+
 const PORT = 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const CREDENTIAL_FILE = path.join(DATA_DIR, 'admin-credentials.json');
+const SESSIONS_FILE = path.join(DATA_DIR, 'admin-sessions.json');
+const SESSION_COOKIE_NAME = 'admin_session';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
+const SESSION_TTL_SEC = Math.floor(SESSION_TTL_MS / 1000);
 const SESSION_SECRET =
   process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim().length >= 16
     ? process.env.ADMIN_SESSION_SECRET.trim()
     : crypto.randomBytes(32).toString('hex');
 
 const revokedTokens = new Set<string>();
+const activeSessions = new Map<string, StoredAdminSession>();
 const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function hashSessionToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function loadSessionsFromDisk(): void {
+  try {
+    if (!fs.existsSync(SESSIONS_FILE)) return;
+    const raw = fs.readFileSync(SESSIONS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, Partial<StoredAdminSession>>;
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const [tokenHash, entry] of Object.entries(parsed)) {
+      if (
+        /^[a-f0-9]{64}$/.test(tokenHash) &&
+        entry &&
+        typeof entry.username === 'string' &&
+        (entry.source === 'env' || entry.source === 'claimed') &&
+        typeof entry.exp === 'number' &&
+        entry.exp > now
+      ) {
+        activeSessions.set(tokenHash, {
+          username: entry.username,
+          source: entry.source,
+          exp: entry.exp,
+        });
+      }
+    }
+  } catch {
+    // Ignore corrupt or unavailable session store
+  }
+}
+
+function saveSessionsToDisk(): void {
+  const now = Date.now();
+  const serializable: Record<string, StoredAdminSession> = {};
+  for (const [tokenHash, entry] of activeSessions.entries()) {
+    if (entry.exp > now) {
+      serializable[tokenHash] = entry;
+    } else {
+      activeSessions.delete(tokenHash);
+    }
+  }
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(serializable, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+  } catch {
+    // Non-fatal in read-only/serverless environments; in-memory Map still operates
+  }
+}
+
+loadSessionsFromDisk();
 
 const MAX_FAILED_ATTEMPTS = 10;
 const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
@@ -142,7 +207,88 @@ function validatePassword(raw: unknown): string | null {
   return raw;
 }
 
-function signSessionToken(username: string, source: 'env' | 'claimed'): {
+function isHttpsRequest(req: Request): boolean {
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto =
+    typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim().toLowerCase() : '';
+  return req.secure || proto === 'https';
+}
+
+function setAdminSessionCookie(req: Request, res: Response, token: string): void {
+  const encoded = encodeURIComponent(token);
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encoded}; Path=/; Max-Age=${SESSION_TTL_SEC}; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encoded}; Path=/; Max-Age=${SESSION_TTL_SEC}; HttpOnly; SameSite=Lax`
+    );
+  }
+}
+
+function clearAdminSessionCookie(req: Request, res: Response): void {
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`
+    );
+  }
+}
+
+function parseCookieHeader(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader || typeof cookieHeader !== 'string') return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === name) {
+      const rawVal = part.slice(eqIdx + 1).trim();
+      if (!rawVal) return null;
+      try {
+        return decodeURIComponent(rawVal);
+      } catch {
+        return rawVal;
+      }
+    }
+  }
+  return null;
+}
+
+function isTrustedMutationOrigin(req: Request): boolean {
+  const xRequestedWith = req.headers['x-requested-with'];
+  if (typeof xRequestedWith === 'string' && xRequestedWith === 'XMLHttpRequest') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const rawHost = req.headers['x-forwarded-host'] || req.headers.host;
+  const expectedHost =
+    typeof rawHost === 'string' ? rawHost.split(',')[0].trim().toLowerCase() : '';
+  if (typeof origin === 'string' && expectedHost) {
+    try {
+      const parsed = new URL(origin);
+      return parsed.host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function issueSessionToken(
+  req: Request,
+  res: Response,
+  username: string,
+  source: 'env' | 'claimed'
+): {
   token: string;
   expiresAt: number;
 } {
@@ -158,18 +304,60 @@ function signSessionToken(username: string, source: 'env' | 'claimed'): {
     .createHmac('sha256', SESSION_SECRET)
     .update(encodedPayload)
     .digest('base64url');
-  return {
-    token: `${encodedPayload}.${signature}`,
-    expiresAt,
-  };
+  const token = `${encodedPayload}.${signature}`;
+
+  activeSessions.set(hashSessionToken(token), {
+    username,
+    source,
+    exp: expiresAt,
+  });
+  saveSessionsToDisk();
+  setAdminSessionCookie(req, res, token);
+
+  return { token, expiresAt };
+}
+
+function extractRequestToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice('Bearer '.length).trim();
+    if (bearer) return bearer;
+  }
+  return parseCookieHeader(req.headers.cookie, SESSION_COOKIE_NAME);
+}
+
+function isCurrentAdminIdentity(username: string, source: 'env' | 'claimed'): boolean {
+  const envCreds = getEnvCredentials();
+  if (envCreds) {
+    return source === 'env' && username === envCreds.username;
+  }
+  const claimed = readClaimedCredentials();
+  if (claimed) {
+    return source === 'claimed' && username === claimed.username;
+  }
+  return false;
 }
 
 function verifySessionToken(req: Request): AdminSessionPayload | null {
-  const authHeader = req.headers.authorization;
-  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
-    return null;
+  const token = extractRequestToken(req);
+  if (!token) return null;
+
+  const tokenHash = hashSessionToken(token);
+  const stored = activeSessions.get(tokenHash);
+  if (stored) {
+    if (Date.now() > stored.exp || !isCurrentAdminIdentity(stored.username, stored.source)) {
+      activeSessions.delete(tokenHash);
+      saveSessionsToDisk();
+      return null;
+    }
+    return {
+      jti: tokenHash,
+      username: stored.username,
+      source: stored.source,
+      exp: stored.exp,
+    };
   }
-  const token = authHeader.slice('Bearer '.length).trim();
+
   const parts = token.split('.');
   if (parts.length !== 2) return null;
 
@@ -195,7 +383,11 @@ function verifySessionToken(req: Request): AdminSessionPayload | null {
     ) {
       return null;
     }
-    if (Date.now() > decoded.exp || revokedTokens.has(decoded.jti)) {
+    if (
+      Date.now() > decoded.exp ||
+      revokedTokens.has(decoded.jti) ||
+      !isCurrentAdminIdentity(decoded.username, decoded.source)
+    ) {
       return null;
     }
     return decoded as AdminSessionPayload;
@@ -216,6 +408,7 @@ async function startServer() {
       source,
       authenticated: Boolean(session),
       username: session?.username ?? null,
+      expiresAt: session?.exp ?? null,
     });
   });
 
@@ -273,7 +466,7 @@ async function startServer() {
       return;
     }
 
-    const session = signSessionToken(username, 'claimed');
+    const session = issueSessionToken(req, res, username, 'claimed');
     res.status(201).json({
       token: session.token,
       username,
@@ -310,7 +503,7 @@ async function startServer() {
         return;
       }
       clearFailedAttempts(ip);
-      const session = signSessionToken(envCreds.username, 'env');
+      const session = issueSessionToken(req, res, envCreds.username, 'env');
       res.json({
         token: session.token,
         username: envCreds.username,
@@ -337,7 +530,7 @@ async function startServer() {
     }
 
     clearFailedAttempts(ip);
-    const session = signSessionToken(claimed.username, 'claimed');
+    const session = issueSessionToken(req, res, claimed.username, 'claimed');
     res.json({
       token: session.token,
       username: claimed.username,
@@ -347,6 +540,10 @@ async function startServer() {
   });
 
   app.post('/api/admin/change-credentials', (req: Request, res: Response) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: 'คำขอไม่ผ่านการตรวจสอบแหล่งที่มา' });
+      return;
+    }
     const session = verifySessionToken(req);
     if (!session) {
       res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อนเปลี่ยนรหัส' });
@@ -410,7 +607,8 @@ async function startServer() {
     }
 
     revokedTokens.add(session.jti);
-    const nextSession = signSessionToken(nextUsername, 'claimed');
+    activeSessions.clear();
+    const nextSession = issueSessionToken(req, res, nextUsername, 'claimed');
     res.json({
       token: nextSession.token,
       username: nextUsername,
@@ -420,10 +618,20 @@ async function startServer() {
   });
 
   app.post('/api/admin/logout', (req: Request, res: Response) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: 'คำขอไม่ผ่านการตรวจสอบแหล่งที่มา' });
+      return;
+    }
+    const rawToken = extractRequestToken(req);
+    if (rawToken) {
+      activeSessions.delete(hashSessionToken(rawToken));
+      saveSessionsToDisk();
+    }
     const session = verifySessionToken(req);
     if (session) {
       revokedTokens.add(session.jti);
     }
+    clearAdminSessionCookie(req, res);
     res.json({ ok: true });
   });
 

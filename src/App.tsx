@@ -26,6 +26,7 @@ import { SummaryMetrics } from './components/SummaryMetrics';
 import { exportProjectsBatchToExcel } from './utils/exportPlanExcel';
 import {
   clearInMemoryAdminSession,
+  fetchAdminStatus,
   getInMemoryAdminSession,
   logoutAdmin,
   type AdminSession,
@@ -123,17 +124,55 @@ export default function App() {
   const [isExportingExcel, setIsExportingExcel] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    let firebaseChecked = false;
+    let adminChecked = false;
+
+    const maybeMarkReady = () => {
+      if (active && firebaseChecked && adminChecked) {
+        setAuthReady(true);
+      }
+    };
+
     void testFirestoreConnection();
+
+    void fetchAdminStatus()
+      .then((res) => {
+        if (!active) return;
+        if (res.authenticated && res.username && res.source !== 'unconfigured') {
+          setAdminSession({
+            token: getInMemoryAdminSession()?.token ?? '',
+            username: res.username,
+            source: res.source,
+            expiresAt: res.expiresAt || Date.now() + 8 * 60 * 60 * 1000,
+          });
+          setPortalRole('admin');
+          setIsGuestPortalActive(true);
+        }
+      })
+      .catch(() => {
+        // Ignore network/offline errors on initial session check
+      })
+      .finally(() => {
+        adminChecked = true;
+        maybeMarkReady();
+      });
+
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       if (nextUser) {
         // Clear any leftover Google Auth session since User & Admin portals do not use Google sign-in
         void signOutUser().catch(() => {});
       }
+      if (!active) return;
       setUser(null);
       setDataLoading(false);
-      setAuthReady(true);
+      firebaseChecked = true;
+      maybeMarkReady();
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const isAdminVerified = Boolean(adminSession);
@@ -553,9 +592,19 @@ export default function App() {
         />
       ) : (
         <>
-          <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col print:hidden">
+          <div
+            className={`min-h-screen text-slate-900 flex flex-col print:hidden transition-colors ${
+              isAdminModeActive ? 'bg-[#FAF7FD]' : 'bg-slate-50'
+            }`}
+          >
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+      <header
+        className={`sticky top-0 z-30 border-b transition-colors ${
+          isAdminModeActive
+            ? 'bg-white/95 border-violet-200/80 backdrop-blur-xs'
+            : 'bg-white border-slate-200'
+        }`}
+      >
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Brand Title */}
           <a
@@ -564,7 +613,9 @@ export default function App() {
               e.preventDefault();
               setViewMode('table');
             }}
-            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className={`text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 ${
+              isAdminModeActive ? 'text-violet-950' : 'text-slate-900'
+            }`}
           >
             ระบบติดตามแผนงานและโครงการ
           </a>
@@ -579,7 +630,7 @@ export default function App() {
               onClick={handleOpenAdminSystem}
               className={`inline-flex items-center gap-1.5 py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 isAdminModeActive && viewMode !== 'finance'
-                  ? 'border-blue-700 text-slate-900'
+                  ? 'border-violet-500 text-violet-950'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -602,7 +653,9 @@ export default function App() {
               onClick={() => setViewMode('finance')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === 'finance'
-                  ? 'border-blue-700 text-slate-900'
+                  ? isAdminModeActive
+                    ? 'border-violet-500 text-violet-950'
+                    : 'border-blue-700 text-slate-900'
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -618,7 +671,11 @@ export default function App() {
                 setEditingProject(null);
                 setIsFormOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-medium text-white rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                isAdminModeActive
+                  ? 'bg-violet-600 hover:bg-violet-700'
+                  : 'bg-blue-700 hover:bg-blue-800'
+              }`}
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>จัดส่งแผนใหม่</span>
@@ -632,7 +689,9 @@ export default function App() {
                   : 'กลับหน้าเข้าสู่ระบบแรก'
               }
               aria-label={user ? 'ออกจากระบบ' : 'กลับหน้าหลัก'}
-              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+              className={`p-2 text-slate-500 hover:text-slate-900 rounded-lg transition-colors shrink-0 ${
+                isAdminModeActive ? 'hover:bg-violet-100/70' : 'hover:bg-slate-100'
+              }`}
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -642,13 +701,17 @@ export default function App() {
 
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
         {/* Mobile Navigation Switcher */}
-        <div className="flex md:hidden items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto">
+        <div
+          className={`flex md:hidden items-center gap-1 p-1 rounded-lg overflow-x-auto ${
+            isAdminModeActive ? 'bg-violet-100/70' : 'bg-slate-200/70'
+          }`}
+        >
           <button
             type="button"
             onClick={handleOpenAdminSystem}
             className={`flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
               isAdminModeActive && viewMode !== 'finance'
-                ? 'bg-white text-slate-900 shadow-sm'
+                ? 'bg-white text-violet-950 shadow-sm'
                 : 'text-slate-600'
             }`}
           >
@@ -670,7 +733,11 @@ export default function App() {
             type="button"
             onClick={() => setViewMode('finance')}
             className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
-              viewMode === 'finance' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+              viewMode === 'finance'
+                ? isAdminModeActive
+                  ? 'bg-white text-violet-950 shadow-sm'
+                  : 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600'
             }`}
           >
             สรุปการเงิน
@@ -678,17 +745,33 @@ export default function App() {
         </div>
 
         {/* Workspace Role Context Strip */}
-        <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          className={`rounded-xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border ${
+            isAdminModeActive
+              ? 'bg-gradient-to-r from-violet-50/90 via-rose-50/50 to-sky-50/90 border-violet-200/80'
+              : 'bg-white border-slate-200'
+          }`}
+        >
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="p-2 rounded-lg bg-slate-100 text-slate-700 shrink-0">
+            <div
+              className={`p-2 rounded-lg shrink-0 ${
+                isAdminModeActive
+                  ? 'bg-violet-100/90 text-violet-700'
+                  : 'bg-slate-100 text-slate-700'
+              }`}
+            >
               {isAdminModeActive ? (
-                <ShieldCheck className="w-4 h-4 text-blue-700" aria-hidden="true" />
+                <ShieldCheck className="w-4 h-4 text-violet-700" aria-hidden="true" />
               ) : (
                 <UserCheck className="w-4 h-4 text-slate-700" aria-hidden="true" />
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-slate-900">
+              <div
+                className={`text-sm font-semibold ${
+                  isAdminModeActive ? 'text-violet-950' : 'text-slate-900'
+                }`}
+              >
                 {isAdminModeActive
                   ? 'ระบบแอดมิน — ตรวจสอบและอัปเดตสถานะแผนงานทั้งหมด'
                   : 'ระบบผู้ใช้งาน — จัดส่งแผนงาน/โครงการ และตรวจสอบสถานะความคืบหน้า'}
@@ -729,16 +812,16 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setAdminModalMode('change')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-800 bg-white/90 border border-violet-200 rounded-lg hover:bg-violet-50 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+                    <KeyRound className="w-3.5 h-3.5 text-violet-600" />
                     <span>เปลี่ยนรหัสแอดมิน</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => void handleLockAdminMode()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 transition-colors whitespace-nowrap shrink-0"
                 >
                   <Lock className="w-3.5 h-3.5" />
                   <span>ล็อกระบบแอดมิน</span>
@@ -747,13 +830,19 @@ export default function App() {
             )}
 
             {viewMode !== 'finance' && (
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              <div
+                className={`flex items-center gap-1 p-1 rounded-lg shrink-0 ${
+                  isAdminModeActive ? 'bg-violet-100/70' : 'bg-slate-100'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() => setViewMode('table')}
                   className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     viewMode === 'table'
-                      ? 'bg-white text-slate-900 shadow-sm'
+                      ? isAdminModeActive
+                        ? 'bg-white text-violet-950 shadow-sm'
+                        : 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -764,7 +853,9 @@ export default function App() {
                   onClick={() => setViewMode('cards')}
                   className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     viewMode === 'cards'
-                      ? 'bg-white text-slate-900 shadow-sm'
+                      ? isAdminModeActive
+                        ? 'bg-white text-violet-950 shadow-sm'
+                        : 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -776,17 +867,23 @@ export default function App() {
         </div>
 
         {/* Summary Metrics Strip */}
-        <SummaryMetrics projects={roleScopedProjects} />
+        <SummaryMetrics projects={roleScopedProjects} pastelTheme={isAdminModeActive} />
 
         {/* Filter & Search Toolbar */}
         <section
           aria-label="ค้นหาและตัวกรองรายการ"
-          className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+          className={`rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border ${
+            isAdminModeActive
+              ? 'bg-white/95 border-violet-200/80'
+              : 'bg-white border-slate-200'
+          }`}
         >
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
             <div className="relative flex-1 max-w-md">
               <Search
-                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                  isAdminModeActive ? 'text-violet-400' : 'text-slate-400'
+                }`}
                 aria-hidden="true"
               />
               <input
@@ -794,7 +891,11 @@ export default function App() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ค้นหาชื่อโครงการ เลขที่หนังสือ ผู้ส่ง หรือกลุ่มงาน..."
-                className="w-full pl-9 pr-3.5 py-2 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                className={`w-full pl-9 pr-3.5 py-2 text-sm text-slate-900 border rounded-lg focus:bg-white focus:outline-none focus:ring-2 ${
+                  isAdminModeActive
+                    ? 'bg-violet-50/45 border-violet-200 focus:ring-violet-400 focus:border-violet-400'
+                    : 'bg-slate-50 border-slate-200 focus:ring-blue-600 focus:border-blue-600'
+                }`}
               />
             </div>
 
@@ -802,7 +903,11 @@ export default function App() {
               aria-label="กรองตามประเภทแผน"
               value={planTypeFilter}
               onChange={(e) => setPlanTypeFilter(e.target.value as PlanTypeFilter)}
-              className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 max-w-[230px]"
+              className={`px-3 py-2 text-xs font-medium text-slate-700 bg-white border rounded-lg focus:outline-none focus:ring-2 max-w-[230px] ${
+                isAdminModeActive
+                  ? 'border-violet-200 focus:ring-violet-400'
+                  : 'border-slate-200 focus:ring-blue-600'
+              }`}
             >
               <option value="all">ประเภทแผน: ทั้งหมด (7 แผน)</option>
               {PLAN_TEMPLATES.map((tpl) => (
@@ -816,7 +921,11 @@ export default function App() {
               aria-label="กรองตามกลุ่มภารกิจ"
               value={missionGroupFilter}
               onChange={(e) => setMissionGroupFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 max-w-[220px]"
+              className={`px-3 py-2 text-xs font-medium text-slate-700 bg-white border rounded-lg focus:outline-none focus:ring-2 max-w-[220px] ${
+                isAdminModeActive
+                  ? 'border-violet-200 focus:ring-violet-400'
+                  : 'border-slate-200 focus:ring-blue-600'
+              }`}
             >
               <option value="all">กลุ่มภารกิจ: ทั้งหมด (8 กลุ่ม)</option>
               {MISSION_GROUPS.map((group) => (
@@ -830,7 +939,11 @@ export default function App() {
               aria-label="กรองตามขั้นตอนปัจจุบัน"
               value={stepFilter}
               onChange={(e) => setStepFilter(e.target.value as StepFilter)}
-              className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className={`px-3 py-2 text-xs font-medium text-slate-700 bg-white border rounded-lg focus:outline-none focus:ring-2 ${
+                isAdminModeActive
+                  ? 'border-violet-200 focus:ring-violet-400'
+                  : 'border-slate-200 focus:ring-blue-600'
+              }`}
             >
               <option value="all">ขั้นตอนปัจจุบัน: ทั้งหมด</option>
               {STEP_DEFINITIONS.map((step) => (
@@ -842,7 +955,11 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+            <div
+              className={`flex items-center gap-1 p-1 rounded-lg overflow-x-auto ${
+                isAdminModeActive ? 'bg-violet-100/60' : 'bg-slate-100'
+              }`}
+            >
               {(
                 [
                   { id: 'all', label: 'ทั้งหมด' },
@@ -857,7 +974,9 @@ export default function App() {
                   onClick={() => setStatusFilter(tab.id)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     statusFilter === tab.id
-                      ? 'bg-white text-slate-900 shadow-sm'
+                      ? isAdminModeActive
+                        ? 'bg-white text-violet-950 shadow-sm'
+                        : 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -880,7 +999,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setPreviewProjectIds(filteredProjects.map((p) => p.id))}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                    isAdminModeActive
+                      ? 'text-sky-800 bg-sky-50 border-sky-200 hover:bg-sky-100'
+                      : 'text-blue-800 bg-blue-50 border-blue-200 hover:bg-blue-100'
+                  }`}
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>พิมพ์ / PDF</span>
@@ -888,7 +1011,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                    isAdminModeActive
+                      ? 'text-rose-800 bg-rose-50/75 border-rose-200 hover:bg-rose-100'
+                      : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+                  }`}
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>CSV</span>
@@ -900,18 +1027,38 @@ export default function App() {
 
         {/* Data Viewport */}
         {dataLoading ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <div
+            className={`border rounded-xl p-5 space-y-3 ${
+              isAdminModeActive
+                ? 'bg-white/95 border-violet-200/80'
+                : 'bg-white border-slate-200'
+            }`}
+          >
             {[1, 2, 3, 4].map((row) => (
               <div
                 key={row}
-                className="h-11 bg-slate-100 rounded-lg"
+                className={`h-11 rounded-lg ${
+                  isAdminModeActive ? 'bg-violet-50' : 'bg-slate-100'
+                }`}
                 aria-hidden="true"
               />
             ))}
           </div>
         ) : roleScopedProjects.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl px-6 py-14 text-center">
-            <div className="mx-auto w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center">
+          <div
+            className={`border rounded-xl px-6 py-14 text-center ${
+              isAdminModeActive
+                ? 'bg-white/95 border-violet-200/80'
+                : 'bg-white border-slate-200'
+            }`}
+          >
+            <div
+              className={`mx-auto w-11 h-11 rounded-xl flex items-center justify-center ${
+                isAdminModeActive
+                  ? 'bg-violet-100/90 text-violet-700'
+                  : 'bg-slate-100 text-slate-600'
+              }`}
+            >
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <h2 className="mt-4 text-base font-semibold text-slate-900">
@@ -929,7 +1076,11 @@ export default function App() {
                   setEditingProject(null);
                   setIsFormOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  isAdminModeActive
+                    ? 'bg-violet-600 hover:bg-violet-700'
+                    : 'bg-blue-700 hover:bg-blue-800'
+                }`}
               >
                 <Plus className="w-4 h-4" />
                 <span>จัดส่งแผนงาน/โครงการแรก</span>
@@ -939,16 +1090,22 @@ export default function App() {
                   type="button"
                   disabled={isSeeding}
                   onClick={handleSeedSamples}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-violet-800 bg-violet-50 border border-violet-200 rounded-lg hover:bg-violet-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Sparkles className="w-4 h-4 text-slate-500" />
+                  <Sparkles className="w-4 h-4 text-violet-600" />
                   <span>{isSeeding ? 'กำลังสร้างตัวอย่าง...' : 'โหลดข้อมูลตัวอย่าง 5 โครงการ'}</span>
                 </button>
               )}
             </div>
           </div>
         ) : filteredProjects.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl px-6 py-12 text-center">
+          <div
+            className={`border rounded-xl px-6 py-12 text-center ${
+              isAdminModeActive
+                ? 'bg-white/95 border-violet-200/80'
+                : 'bg-white border-slate-200'
+            }`}
+          >
             <h2 className="text-sm font-semibold text-slate-900">
               ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา
             </h2>
@@ -964,7 +1121,11 @@ export default function App() {
                 setMissionGroupFilter('all');
                 setPlanTypeFilter('all');
               }}
-              className="mt-4 px-4 py-2 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap"
+              className={`mt-4 px-4 py-2 text-xs font-medium border rounded-lg transition-colors whitespace-nowrap ${
+                isAdminModeActive
+                  ? 'text-violet-800 bg-violet-50 border-violet-200 hover:bg-violet-100'
+                  : 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100'
+              }`}
             >
               ล้างตัวกรองทั้งหมด
             </button>
@@ -972,6 +1133,7 @@ export default function App() {
         ) : viewMode === 'table' ? (
           <ProjectTable
             projects={filteredProjects}
+            pastelTheme={isAdminModeActive}
             onSelectProject={(project, step) => {
               setSelectedProjectId(project.id);
               setFocusStep(step ?? null);
@@ -980,6 +1142,7 @@ export default function App() {
         ) : viewMode === 'cards' ? (
           <ProjectCardGrid
             projects={filteredProjects}
+            pastelTheme={isAdminModeActive}
             onSelectProject={(project, step) => {
               setSelectedProjectId(project.id);
               setFocusStep(step ?? null);
@@ -988,6 +1151,7 @@ export default function App() {
         ) : (
           <FinancialReportView
             projects={filteredProjects}
+            pastelTheme={isAdminModeActive}
             onSelectProject={(project) => {
               setSelectedProjectId(project.id);
               setFocusStep('step11_financialSummary');

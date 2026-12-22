@@ -5,6 +5,7 @@ export interface AdminStatusResponse {
   source: AdminCredentialSource;
   authenticated: boolean;
   username: string | null;
+  expiresAt?: number | null;
 }
 
 export interface AdminSession {
@@ -14,7 +15,7 @@ export interface AdminSession {
   expiresAt: number;
 }
 
-// Keep admin session token strictly in JS memory (never in localStorage/sessionStorage).
+// Keep any fallback Bearer token strictly in JS memory; primary persistence across reloads uses HttpOnly cookie.
 let inMemoryAdminSession: AdminSession | null = null;
 
 export function getInMemoryAdminSession(): AdminSession | null {
@@ -30,12 +31,13 @@ export function clearInMemoryAdminSession(): void {
 
 function getAuthHeaders(): Record<string, string> {
   const current = getInMemoryAdminSession();
-  if (!current) return {};
+  if (!current?.token) return {};
   return { Authorization: `Bearer ${current.token}` };
 }
 
 export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
   const res = await fetch('/api/admin/status', {
+    credentials: 'same-origin',
     headers: {
       ...getAuthHeaders(),
     },
@@ -46,6 +48,13 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
   const data = (await res.json()) as AdminStatusResponse;
   if (!data.authenticated) {
     inMemoryAdminSession = null;
+  } else if (data.username && data.source !== 'unconfigured') {
+    inMemoryAdminSession = {
+      token: inMemoryAdminSession?.token ?? '',
+      username: data.username,
+      source: data.source,
+      expiresAt: data.expiresAt || Date.now() + 8 * 60 * 60 * 1000,
+    };
   }
   return data;
 }
@@ -56,7 +65,11 @@ export async function setupAdminCredentials(
 ): Promise<AdminSession> {
   const res = await fetch('/api/admin/setup', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
     body: JSON.stringify({ username, password }),
   });
   const data = (await res.json()) as Partial<AdminSession> & { error?: string };
@@ -76,7 +89,11 @@ export async function setupAdminCredentials(
 export async function loginAdmin(username: string, password: string): Promise<AdminSession> {
   const res = await fetch('/api/admin/login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    },
     body: JSON.stringify({ username, password }),
   });
   const data = (await res.json()) as Partial<AdminSession> & { error?: string };
@@ -100,8 +117,10 @@ export async function changeAdminCredentials(
 ): Promise<AdminSession> {
   const res = await fetch('/api/admin/change-credentials', {
     method: 'POST',
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
       ...getAuthHeaders(),
     },
     body: JSON.stringify({ currentPassword, newUsername, newPassword }),
@@ -126,7 +145,11 @@ export async function logoutAdmin(): Promise<void> {
   try {
     await fetch('/api/admin/logout', {
       method: 'POST',
-      headers,
+      credentials: 'same-origin',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        ...headers,
+      },
     });
   } catch {
     // Ignore network errors on client logout

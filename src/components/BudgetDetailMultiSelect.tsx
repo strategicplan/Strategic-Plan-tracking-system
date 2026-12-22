@@ -56,6 +56,14 @@ function matchBudgetDetailTemplate(itemText: string): MatchedBudgetItem | null {
       }
       continue;
     }
+    if (parsed.template === BUDGET_DETAIL_OPTIONS[2] && itemText === 'ค่าวัสดุ/อุปกรณ์') {
+      return {
+        template: parsed.template,
+        literals: parsed.literals,
+        dots: parsed.dots,
+        values: [''],
+      };
+    }
     const match = itemText.match(parsed.regex);
     if (match) {
       const values = parsed.dots.map((_, idx) => {
@@ -111,6 +119,7 @@ const SPEAKER_FEE_TEMPLATE = BUDGET_DETAIL_OPTIONS[10];
 const BUDGET_AMOUNT_FORMULAS = new Map<string, (vals: number[]) => number>([
   [BUDGET_DETAIL_OPTIONS[0], (v) => v[0] * v[1] * v[2]],
   [BUDGET_DETAIL_OPTIONS[1], (v) => v[0] * v[1] * v[2]],
+  [BUDGET_DETAIL_OPTIONS[2], (v) => v[0]],
   [BUDGET_DETAIL_OPTIONS[3], (v) => v[0] * v[1] * v[2]],
   [BUDGET_DETAIL_OPTIONS[4], (v) => v[0]],
   [SPEAKER_FEE_TEMPLATE, (v) => (v[2] > 0 ? v[2] : v[0] * v[1])],

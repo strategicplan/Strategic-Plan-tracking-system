@@ -339,14 +339,24 @@ export function ProjectDetailDrawer({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-white h-full border-l border-slate-200 flex flex-col shadow-xl"
+        className={`w-full max-w-3xl bg-white h-full border-l flex flex-col shadow-xl ${
+          isAdminView ? 'border-violet-200/80' : 'border-slate-200'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 shrink-0">
+        <div
+          className={`px-6 py-4 border-b flex items-start justify-between gap-4 shrink-0 ${
+            isAdminView
+              ? 'border-violet-200/80 bg-gradient-to-r from-violet-50/75 via-rose-50/40 to-sky-50/75'
+              : 'border-slate-200'
+          }`}
+        >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-blue-700">{planMeta.shortTitle}</span>
+              <span className={`font-medium ${isAdminView ? 'text-violet-700' : 'text-blue-700'}`}>
+                {planMeta.shortTitle}
+              </span>
               <span aria-hidden="true">·</span>
               {draft.missionGroup && (
                 <>
@@ -393,7 +403,11 @@ export function ProjectDetailDrawer({
                 <button
                   type="button"
                   onClick={() => onEditMetadata(project)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900 whitespace-nowrap"
+                  className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${
+                    isAdminView
+                      ? 'text-violet-700 hover:text-violet-900'
+                      : 'text-blue-700 hover:text-blue-900'
+                  }`}
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   แก้ไขชื่อ/งบโครงการ
@@ -410,7 +424,11 @@ export function ProjectDetailDrawer({
               <button
                 type="button"
                 onClick={() => onOpenPrintPreview({ ...project, ...draft })}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors whitespace-nowrap"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                  isAdminView
+                    ? 'text-sky-800 bg-sky-50 border-sky-200 hover:bg-sky-100'
+                    : 'text-blue-800 bg-blue-50 border-blue-200 hover:bg-blue-100'
+                }`}
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>พิมพ์ / PDF</span>
@@ -422,20 +440,30 @@ export function ProjectDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="ปิดแผงรายละเอียด"
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+            className={`p-2 rounded-lg text-slate-400 hover:text-slate-700 transition-colors shrink-0 ${
+              isAdminView ? 'hover:bg-violet-100/70' : 'hover:bg-slate-100'
+            }`}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Drawer Tabs */}
-        <div className="px-6 border-b border-slate-200 bg-slate-50/60 flex items-center gap-6 shrink-0">
+        <div
+          className={`px-6 border-b flex items-center gap-6 shrink-0 ${
+            isAdminView
+              ? 'border-violet-200/80 bg-violet-50/40'
+              : 'border-slate-200 bg-slate-50/60'
+          }`}
+        >
           <button
             type="button"
             onClick={() => setActiveTab('workflow')}
             className={`inline-flex items-center gap-1.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'workflow'
-                ? 'border-blue-700 text-slate-900'
+                ? isAdminView
+                  ? 'border-violet-500 text-violet-950'
+                  : 'border-blue-700 text-slate-900'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
@@ -447,7 +475,9 @@ export function ProjectDetailDrawer({
             onClick={() => setActiveTab('form')}
             className={`inline-flex items-center gap-1.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'form'
-                ? 'border-blue-700 text-slate-900'
+                ? isAdminView
+                  ? 'border-violet-500 text-violet-950'
+                  : 'border-blue-700 text-slate-900'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
@@ -495,14 +525,14 @@ export function ProjectDetailDrawer({
               )}
 
               {isAdminView && !isArchived && (
-                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                  <span className="text-xs font-medium text-slate-600">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-violet-100">
+                  <span className="text-xs font-medium text-violet-900/80">
                     โหมดแอดมิน: ตรวจสอบและอัปเดตสถานะ (ข้อ 1 – 9)
                   </span>
                   <button
                     type="button"
                     onClick={handleAdvanceNextStep}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-800 bg-violet-50 border border-violet-200 rounded-lg hover:bg-violet-100 transition-colors whitespace-nowrap shrink-0"
                   >
                     <FastForward className="w-3.5 h-3.5" />
                     <span>อนุมัติขั้นปัจจุบันและไปขั้นถัดไป</span>
@@ -511,7 +541,13 @@ export function ProjectDetailDrawer({
               )}
 
               {/* 9 Workflow Steps (Items 3 - 11) */}
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+              <div
+                className={`divide-y border rounded-xl overflow-hidden ${
+                  isAdminView
+                    ? 'divide-violet-100 border-violet-200/80'
+                    : 'divide-slate-200 border-slate-200'
+                }`}
+              >
                 {STEP_DEFINITIONS.map((stepDef) => {
                   const stepVal = draft[stepDef.key];
                   const isFocused = focusStep === stepDef.key;
@@ -524,12 +560,22 @@ export function ProjectDetailDrawer({
                       ref={(el) => {
                         stepRefs.current[stepDef.key] = el;
                       }}
-                      className={`p-4 transition-colors ${isFocused ? 'bg-blue-50/40' : 'bg-white'}`}
+                      className={`p-4 transition-colors ${
+                        isFocused
+                          ? isAdminView
+                            ? 'bg-violet-50/55'
+                            : 'bg-blue-50/40'
+                          : 'bg-white'
+                      }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <div>
                           <h3 className="text-sm font-semibold text-slate-900">
-                            <span className="font-mono tabular-nums text-slate-400 mr-1.5">
+                            <span
+                              className={`font-mono tabular-nums mr-1.5 ${
+                                isAdminView ? 'text-violet-400' : 'text-slate-400'
+                              }`}
+                            >
                               {stepDef.number}.
                             </span>
                             {stepDef.label}
@@ -538,7 +584,7 @@ export function ProjectDetailDrawer({
                         </div>
 
                         {isAdminView ? (
-                          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0 self-start">
+                          <div className="flex items-center gap-1 p-1 bg-violet-100/70 rounded-lg shrink-0 self-start">
                             {STEP_STATUS_OPTIONS.map((opt) => {
                               const active = stepVal.status === opt;
                               const meta = STEP_STATUS_META[opt];
@@ -551,7 +597,7 @@ export function ProjectDetailDrawer({
                                   className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                                     active
                                       ? `bg-white shadow-sm ${meta.textClass}`
-                                      : 'text-slate-600 hover:text-slate-900'
+                                      : 'text-slate-600 hover:text-violet-950'
                                   } disabled:opacity-60`}
                                 >
                                   {meta.shortLabel}
@@ -570,18 +616,22 @@ export function ProjectDetailDrawer({
                         <div className="mt-3 space-y-3">
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                              <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
                                 ลงวันที่ {stepVal.date ? `(${formatThaiDate(stepVal.date)})` : ''}
                               </label>
                               <input
                                 type="date"
                                 value={stepVal.date}
                                 onChange={(e) => updateStepField(stepDef.key, { date: e.target.value })}
-                                className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                                className={`w-full px-2.5 py-1.5 text-xs font-mono text-slate-900 bg-white border rounded-lg focus:outline-none focus:ring-2 ${
+                                  isAdminView
+                                    ? 'border-violet-200 focus:ring-violet-400 focus:border-violet-400'
+                                    : 'border-slate-300 focus:ring-blue-600'
+                                }`}
                               />
                             </div>
                             <div className="sm:col-span-2">
-                              <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                              <label className="block text-xs font-medium text-slate-600 mb-1">
                                 รายละเอียด / หมายเหตุ / ผู้รับคืน
                               </label>
                               <input
@@ -590,7 +640,11 @@ export function ProjectDetailDrawer({
                                 value={stepVal.note}
                                 onChange={(e) => updateStepField(stepDef.key, { note: e.target.value })}
                                 placeholder={stepDef.notePlaceholder}
-                                className="w-full px-3 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                                className={`w-full px-3 py-1.5 text-xs text-slate-900 bg-white border rounded-lg focus:outline-none focus:ring-2 ${
+                                  isAdminView
+                                    ? 'border-violet-200 focus:ring-violet-400 focus:border-violet-400'
+                                    : 'border-slate-300 focus:ring-blue-600'
+                                }`}
                               />
                             </div>
                           </div>
@@ -640,7 +694,13 @@ export function ProjectDetailDrawer({
               </div>
 
               {/* 9.1 & 9.2 Financial Summary Details */}
-              <div className="border border-slate-200 rounded-xl p-5 bg-slate-50/70 space-y-4">
+              <div
+                className={`border rounded-xl p-5 space-y-4 ${
+                  isAdminView
+                    ? 'border-violet-200/80 bg-gradient-to-br from-violet-50/50 via-white to-sky-50/50'
+                    : 'border-slate-200 bg-slate-50/70'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">
                     รายละเอียดข้อ 9. ส่งสรุปการเงิน
@@ -676,7 +736,11 @@ export function ProjectDetailDrawer({
                         setSaveNotice('');
                       }}
                       placeholder="0.00"
-                      className="w-full px-3.5 py-2 text-sm font-mono tabular-nums text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-600"
+                      className={`w-full px-3.5 py-2 text-sm font-mono tabular-nums text-slate-900 bg-white border rounded-lg focus:outline-none focus:ring-2 disabled:bg-slate-100 disabled:text-slate-600 ${
+                        isAdminView
+                          ? 'border-violet-200 focus:ring-violet-400 focus:border-violet-400'
+                          : 'border-slate-300 focus:ring-blue-600'
+                      }`}
                     />
                   </div>
 
@@ -699,7 +763,11 @@ export function ProjectDetailDrawer({
                         );
                         setSaveNotice('');
                       }}
-                      className="w-full px-3.5 py-2 text-sm font-mono text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-600"
+                      className={`w-full px-3.5 py-2 text-sm font-mono text-slate-900 bg-white border rounded-lg focus:outline-none focus:ring-2 disabled:bg-slate-100 disabled:text-slate-600 ${
+                        isAdminView
+                          ? 'border-violet-200 focus:ring-violet-400 focus:border-violet-400'
+                          : 'border-slate-300 focus:ring-blue-600'
+                      }`}
                     />
                   </div>
                 </div>
@@ -722,7 +790,13 @@ export function ProjectDetailDrawer({
         </div>
 
         {/* Drawer Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div
+          className={`px-6 py-4 border-t flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+            isAdminView
+              ? 'border-violet-200/80 bg-violet-50/35'
+              : 'border-slate-200 bg-white'
+          }`}
+        >
           <div className="flex items-center gap-2">
             {(isAdminView || canUserDelete) && !isArchived && !confirmDelete && (
               <button
@@ -766,7 +840,7 @@ export function ProjectDetailDrawer({
                 <button
                   type="button"
                   onClick={() => setConfirmArchive(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-violet-100/70 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <Archive className="w-3.5 h-3.5" />
                   <span>ปิดงานเข้าแฟ้ม</span>
@@ -798,7 +872,11 @@ export function ProjectDetailDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              className={`px-4 py-2 text-sm font-medium text-slate-700 bg-white border rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                isAdminView
+                  ? 'border-violet-200 hover:bg-violet-50'
+                  : 'border-slate-300 hover:bg-slate-50'
+              }`}
             >
               ปิด
             </button>
@@ -812,7 +890,11 @@ export function ProjectDetailDrawer({
                   type="button"
                   disabled={isSaving}
                   onClick={handleSave}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  className={`px-4 py-2 text-sm font-medium text-white rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 ${
+                    isAdminView
+                      ? 'bg-violet-600 hover:bg-violet-700'
+                      : 'bg-blue-700 hover:bg-blue-800'
+                  }`}
                 >
                   {isSaving ? 'กำลังบันทึก...' : 'บันทึกการเปลี่ยนแปลง'}
                 </button>
