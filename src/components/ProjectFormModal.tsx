@@ -4,9 +4,11 @@ import { findMissionGroupForUnit, MISSION_GROUPS } from '../data/organizationUni
 import {
   calculatePlanDetailsBudget,
   createDefaultPlanDetails,
+  createDefaultPlanItem,
   getPlanTemplateMeta,
   PLAN_TEMPLATES,
   type PlanDetails,
+  type PlanItemMap,
   type PlanType,
 } from '../data/planTemplates';
 import {
@@ -16,7 +18,7 @@ import {
   type ProjectDraft,
   type ProjectRecord,
 } from '../types/project';
-import { PlanDetailsEditor } from './PlanDetailsEditor';
+import { PlanDetailsEditor, ResponsiblePersonFields } from './PlanDetailsEditor';
 import { formatFirestoreErrorMessage } from '../utils/formatFirestoreError';
 
 interface ProjectFormModalProps {
@@ -187,6 +189,24 @@ export function ProjectFormModal({
     if (calc > 0) {
       setBudgetAmount(String(calc));
     }
+  };
+
+  const handleUpdateResponsiblePerson = (patch: Partial<PlanItemMap>) => {
+    const baseItems =
+      planDetails.items.length > 0
+        ? [...planDetails.items]
+        : [createDefaultPlanItem(planType, planDetails.header.budgetYear || fiscalYear || '2570')];
+    const merged: PlanItemMap = { ...baseItems[0] };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v !== undefined) {
+        merged[k] = v;
+      }
+    }
+    baseItems[0] = merged;
+    handlePlanDetailsChange({
+      ...planDetails,
+      items: baseItems,
+    });
   };
 
   if (!isOpen) return null;
@@ -457,6 +477,16 @@ export function ProjectFormModal({
               />
             </div>
 
+            {planType === 'plan1_action' && (
+              <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70">
+                <ResponsiblePersonFields
+                  item={planDetails.items[0] ?? {}}
+                  onChange={handleUpdateResponsiblePerson}
+                  inputClass="w-full px-3 py-2 text-[15px] leading-relaxed text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                />
+              </div>
+            )}
+
             <div>
               <label htmlFor="fiscal-year" className="block text-[16px] font-medium text-slate-700 mb-1.5">
                 ปีงบประมาณ
@@ -477,6 +507,7 @@ export function ProjectFormModal({
               planType={planType}
               details={planDetails}
               fiscalYear={fiscalYear}
+              hideResponsibleInHeader={planType === 'plan1_action'}
               onChange={handlePlanDetailsChange}
             />
           </div>

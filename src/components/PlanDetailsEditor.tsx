@@ -31,8 +31,111 @@ interface PlanDetailsEditorProps {
   details: PlanDetails;
   fiscalYear?: string;
   readOnly?: boolean;
+  hideResponsibleInHeader?: boolean;
   onChange?: (next: PlanDetails) => void;
   onApplyBudget?: (totalBudget: number) => void;
+}
+
+const RESPONSIBLE_PREFIX_OPTIONS = ['นาย', 'นางสาว', 'นาง'] as const;
+
+export function ResponsiblePersonFields({
+  item,
+  onChange,
+  inputClass,
+  disabled = false,
+  label = 'ผู้รับผิดชอบโครงการ',
+}: {
+  item: PlanItemMap;
+  onChange: (patch: Partial<PlanItemMap>) => void;
+  inputClass: string;
+  disabled?: boolean;
+  label?: string;
+}) {
+  const s = (v: unknown) => (typeof v === 'string' ? v : String(v ?? ''));
+  const currentPrefix = s(item.prefix);
+  const hasCustomPrefix =
+    Boolean(currentPrefix) &&
+    !RESPONSIBLE_PREFIX_OPTIONS.includes(
+      currentPrefix as (typeof RESPONSIBLE_PREFIX_OPTIONS)[number]
+    );
+
+  return (
+    <div className="space-y-2">
+      <div className="text-[16px] font-medium text-slate-700">{label}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+        <div>
+          <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+            คำนำหน้า
+          </label>
+          <select
+            value={currentPrefix || 'นาย'}
+            disabled={disabled}
+            onChange={(e) => onChange({ prefix: e.target.value })}
+            className={inputClass}
+          >
+            {hasCustomPrefix && <option value={currentPrefix}>{currentPrefix}</option>}
+            {RESPONSIBLE_PREFIX_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+            ชื่อ
+          </label>
+          <input
+            type="text"
+            disabled={disabled}
+            value={s(item.firstName)}
+            onChange={(e) => onChange({ firstName: e.target.value })}
+            placeholder="ชื่อ"
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+            สกุล
+          </label>
+          <input
+            type="text"
+            disabled={disabled}
+            value={s(item.lastName)}
+            onChange={(e) => onChange({ lastName: e.target.value })}
+            placeholder="สกุล"
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+            ตำแหน่ง
+          </label>
+          <input
+            type="text"
+            disabled={disabled}
+            value={s(item.position)}
+            onChange={(e) => onChange({ position: e.target.value })}
+            placeholder="ตำแหน่ง"
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+            ระดับ
+          </label>
+          <input
+            type="text"
+            disabled={disabled}
+            value={s(item.level)}
+            onChange={(e) => onChange({ level: e.target.value })}
+            placeholder="ชำนาญการ / ปฏิบัติการ"
+            className={inputClass}
+          />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const MAX_PLAN_ITEMS = 50;
@@ -506,11 +609,31 @@ export function PlanDetailsEditor({
   details,
   fiscalYear = '2568',
   readOnly = false,
+  hideResponsibleInHeader = false,
   onChange,
   onApplyBudget,
 }: PlanDetailsEditorProps) {
   const meta = getPlanTemplateMeta(planType);
   const totalCalculated = calculatePlanDetailsBudget(planType, details);
+
+  const updateFirstItemResponsible = (patch: Partial<PlanItemMap>) => {
+    if (!onChange || readOnly) return;
+    const baseItems =
+      details.items.length > 0
+        ? [...details.items]
+        : [createDefaultPlanItem(planType, details.header.budgetYear || fiscalYear || '2568')];
+    const merged: PlanItemMap = { ...baseItems[0] };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v !== undefined) {
+        merged[k] = v;
+      }
+    }
+    baseItems[0] = merged;
+    onChange({
+      ...details,
+      items: baseItems,
+    });
+  };
 
   const updateHeader = (patch: Partial<PlanHeaderMeta>) => {
     if (!onChange || readOnly) return;
@@ -669,6 +792,29 @@ export function PlanDetailsEditor({
                     {details.header.budgetYear || '-'}
                   </dd>
                 </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-slate-500">ผู้รับผิดชอบโครงการ</dt>
+                  <dd className="text-slate-900 font-medium mt-0.5">
+                    {(() => {
+                      const first = details.items[0] ?? {};
+                      const prefix = str(first.prefix).trim();
+                      const firstName = str(first.firstName).trim();
+                      const lastName = str(first.lastName).trim();
+                      const position = str(first.position).trim();
+                      const level = str(first.level).trim();
+                      const legacy = str(first.responsiblePerson).trim();
+                      const fullName =
+                        firstName || lastName
+                          ? `${prefix}${firstName}${lastName ? ` ${lastName}` : ''}`.trim()
+                          : legacy;
+                      const posLevel = [position, level].filter(Boolean).join(' ').trim();
+                      if (fullName && posLevel) {
+                        return `${fullName} (${posLevel})`;
+                      }
+                      return fullName || posLevel || '-';
+                    })()}
+                  </dd>
+                </div>
               </dl>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -748,6 +894,15 @@ export function PlanDetailsEditor({
                     className={`${inputClass} font-mono`}
                   />
                 </div>
+                {!hideResponsibleInHeader && (
+                  <div className="sm:col-span-2 pt-2 border-t border-slate-100">
+                    <ResponsiblePersonFields
+                      item={details.items[0] ?? {}}
+                      onChange={updateFirstItemResponsible}
+                      inputClass={inputClass}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -842,91 +997,93 @@ export function PlanDetailsEditor({
                           className={inputClass}
                         />
                       </div>
-                      {idx === 0 ? (
-                        <div>
-                          <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
-                            หลักการและเหตุผล
-                          </label>
-                          <textarea
-                            value={str(item.rationale)}
-                            onChange={(e) => updateItem(idx, { rationale: e.target.value })}
-                            placeholder="ระบุหลักการและเหตุผล..."
-                            className={textareaClass}
-                          />
-                        </div>
-                      ) : null}
-                      <div className="sm:col-span-2 space-y-2.5">
-                        <label className="block text-[16px] font-medium text-slate-700">
-                          วัตถุประสงค์
-                        </label>
-                        {(() => {
-                          const list = str(item.objectives)
-                            ? str(item.objectives).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
-                            : [''];
-                          const updateList = (nextList: string[]) => {
-                            if (nextList.length <= 1 && !nextList[0]?.trim()) {
-                              updateItem(idx, { objectives: '' });
-                              return;
-                            }
-                            const combined = nextList
-                              .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
-                              .join('\n');
-                            updateItem(idx, { objectives: combined });
-                          };
-                          return (
-                            <div className="space-y-2">
-                              {list.map((val, lIdx) => (
-                                <div key={lIdx} className="flex items-center gap-1">
-                                  <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
-                                  <input
-                                    type="text"
-                                    value={val}
-                                    onChange={(e) => {
-                                      const next = [...list];
-                                      next[lIdx] = e.target.value;
-                                      updateList(next);
-                                    }}
-                                    placeholder={`วัตถุประสงค์ข้อที่ ${lIdx + 1}`}
-                                    className={inputClass}
-                                  />
-                                  {list.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = list.filter((_, i) => i !== lIdx);
-                                        updateList(next);
-                                      }}
-                                      className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
-                                    >
-                                      ลบ
-                                    </button>
-                                  )}
+                      {idx === 0 && (
+                        <>
+                          <div>
+                            <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
+                              หลักการและเหตุผล
+                            </label>
+                            <textarea
+                              value={str(item.rationale)}
+                              onChange={(e) => updateItem(idx, { rationale: e.target.value })}
+                              placeholder="ระบุหลักการและเหตุผล..."
+                              className={textareaClass}
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-2.5">
+                            <label className="block text-[16px] font-medium text-slate-700">
+                              วัตถุประสงค์
+                            </label>
+                            {(() => {
+                              const list = str(item.objectives)
+                                ? str(item.objectives).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
+                                : [''];
+                              const updateList = (nextList: string[]) => {
+                                if (nextList.length <= 1 && !nextList[0]?.trim()) {
+                                  updateItem(idx, { objectives: '' });
+                                  return;
+                                }
+                                const combined = nextList
+                                  .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
+                                  .join('\n');
+                                updateItem(idx, { objectives: combined });
+                              };
+                              return (
+                                <div className="space-y-2">
+                                  {list.map((val, lIdx) => (
+                                    <div key={lIdx} className="flex items-center gap-1">
+                                      <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
+                                      <input
+                                        type="text"
+                                        value={val}
+                                        onChange={(e) => {
+                                          const next = [...list];
+                                          next[lIdx] = e.target.value;
+                                          updateList(next);
+                                        }}
+                                        placeholder={`วัตถุประสงค์ข้อที่ ${lIdx + 1}`}
+                                        className={inputClass}
+                                      />
+                                      {list.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = list.filter((_, i) => i !== lIdx);
+                                            updateList(next);
+                                          }}
+                                          className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
+                                        >
+                                          ลบ
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateList([...list, ''])}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>เพิ่มข้อวัตถุประสงค์</span>
+                                  </button>
                                 </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => updateList([...list, ''])}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>เพิ่มข้อวัตถุประสงค์</span>
-                              </button>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <div>
-                        <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
-                          พื้นที่เป้าหมาย
-                        </label>
-                        <input
-                          type="text"
-                          value={str(item.targetArea)}
-                          onChange={(e) => updateItem(idx, { targetArea: e.target.value })}
-                          placeholder="ระบุพื้นที่เป้าหมาย"
-                          className={inputClass}
-                        />
-                      </div>
+                              );
+                            })()}
+                          </div>
+                          <div>
+                            <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
+                              พื้นที่เป้าหมาย
+                            </label>
+                            <input
+                              type="text"
+                              value={str(item.targetArea)}
+                              onChange={(e) => updateItem(idx, { targetArea: e.target.value })}
+                              placeholder="ระบุพื้นที่เป้าหมาย"
+                              className={inputClass}
+                            />
+                          </div>
+                        </>
+                      )}
                       <div className="sm:col-span-2 space-y-2.5">
                         <label className="block text-[16px] font-medium text-slate-700">
                           กลุ่มเป้าหมาย
@@ -1042,319 +1199,250 @@ export function PlanDetailsEditor({
                           />
                         </div>
                       </div>
-                      <div className="sm:col-span-2 space-y-2.5">
-                        <label className="block text-[16px] font-medium text-slate-700">
-                          ผลผลิต (Outputs)
-                        </label>
-                        {(() => {
-                          const list = str(item.outputs)
-                            ? str(item.outputs).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
-                            : [''];
-                          const updateList = (nextList: string[]) => {
-                            if (nextList.length <= 1 && !nextList[0]?.trim()) {
-                              updateItem(idx, { outputs: '' });
-                              return;
-                            }
-                            const combined = nextList
-                              .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
-                              .join('\n');
-                            updateItem(idx, { outputs: combined });
-                          };
-                          return (
-                            <div className="space-y-2">
-                              {list.map((val, lIdx) => (
-                                <div key={lIdx} className="flex items-center gap-2">
-                                  <span className="text-[16px] font-medium text-slate-600 w-6">{lIdx + 1}.</span>
-                                  <input
-                                    type="text"
-                                    value={val}
-                                    onChange={(e) => {
-                                      const next = [...list];
-                                      next[lIdx] = e.target.value;
-                                      updateList(next);
-                                    }}
-                                    placeholder={`ผลผลิตข้อที่ ${lIdx + 1}`}
-                                    className={inputClass}
-                                  />
-                                  {list.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = list.filter((_, i) => i !== lIdx);
-                                        updateList(next);
-                                      }}
-                                      className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
-                                    >
-                                      ลบ
-                                    </button>
-                                  )}
+                      {idx === 0 && (
+                        <>
+                          <div className="sm:col-span-2 space-y-2.5">
+                            <label className="block text-[16px] font-medium text-slate-700">
+                              ผลผลิต (Outputs)
+                            </label>
+                            {(() => {
+                              const list = str(item.outputs)
+                                ? str(item.outputs).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
+                                : [''];
+                              const updateList = (nextList: string[]) => {
+                                if (nextList.length <= 1 && !nextList[0]?.trim()) {
+                                  updateItem(idx, { outputs: '' });
+                                  return;
+                                }
+                                const combined = nextList
+                                  .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
+                                  .join('\n');
+                                updateItem(idx, { outputs: combined });
+                              };
+                              return (
+                                <div className="space-y-2">
+                                  {list.map((val, lIdx) => (
+                                    <div key={lIdx} className="flex items-center gap-2">
+                                      <span className="text-[16px] font-medium text-slate-600 w-6">{lIdx + 1}.</span>
+                                      <input
+                                        type="text"
+                                        value={val}
+                                        onChange={(e) => {
+                                          const next = [...list];
+                                          next[lIdx] = e.target.value;
+                                          updateList(next);
+                                        }}
+                                        placeholder={`ผลผลิตข้อที่ ${lIdx + 1}`}
+                                        className={inputClass}
+                                      />
+                                      {list.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = list.filter((_, i) => i !== lIdx);
+                                            updateList(next);
+                                          }}
+                                          className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
+                                        >
+                                          ลบ
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateList([...list, ''])}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>เพิ่มข้อผลผลิต</span>
+                                  </button>
                                 </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => updateList([...list, ''])}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>เพิ่มข้อผลผลิต</span>
-                              </button>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <div className="sm:col-span-2 space-y-2.5">
-                        <label className="block text-[16px] font-medium text-slate-700">
-                          ผลลัพธ์ (Outcomes)
-                        </label>
-                        {(() => {
-                          const list = str(item.outcomes)
-                            ? str(item.outcomes).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
-                            : [''];
-                          const updateList = (nextList: string[]) => {
-                            if (nextList.length <= 1 && !nextList[0]?.trim()) {
-                              updateItem(idx, { outcomes: '' });
-                              return;
-                            }
-                            const combined = nextList
-                              .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
-                              .join('\n');
-                            updateItem(idx, { outcomes: combined });
-                          };
-                          return (
-                            <div className="space-y-2">
-                              {list.map((val, lIdx) => (
-                                <div key={lIdx} className="flex items-center gap-1">
-                                  <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
-                                  <input
-                                    type="text"
-                                    value={val}
-                                    onChange={(e) => {
-                                      const next = [...list];
-                                      next[lIdx] = e.target.value;
-                                      updateList(next);
-                                    }}
-                                    placeholder={`ผลลัพธ์ข้อที่ ${lIdx + 1}`}
-                                    className={inputClass}
-                                  />
-                                  {list.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = list.filter((_, i) => i !== lIdx);
-                                        updateList(next);
-                                      }}
-                                      className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
-                                    >
-                                      ลบ
-                                    </button>
-                                  )}
+                              );
+                            })()}
+                          </div>
+                          <div className="sm:col-span-2 space-y-2.5">
+                            <label className="block text-[16px] font-medium text-slate-700">
+                              ผลลัพธ์ (Outcomes)
+                            </label>
+                            {(() => {
+                              const list = str(item.outcomes)
+                                ? str(item.outcomes).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
+                                : [''];
+                              const updateList = (nextList: string[]) => {
+                                if (nextList.length <= 1 && !nextList[0]?.trim()) {
+                                  updateItem(idx, { outcomes: '' });
+                                  return;
+                                }
+                                const combined = nextList
+                                  .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
+                                  .join('\n');
+                                updateItem(idx, { outcomes: combined });
+                              };
+                              return (
+                                <div className="space-y-2">
+                                  {list.map((val, lIdx) => (
+                                    <div key={lIdx} className="flex items-center gap-1">
+                                      <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
+                                      <input
+                                        type="text"
+                                        value={val}
+                                        onChange={(e) => {
+                                          const next = [...list];
+                                          next[lIdx] = e.target.value;
+                                          updateList(next);
+                                        }}
+                                        placeholder={`ผลลัพธ์ข้อที่ ${lIdx + 1}`}
+                                        className={inputClass}
+                                      />
+                                      {list.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = list.filter((_, i) => i !== lIdx);
+                                            updateList(next);
+                                          }}
+                                          className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
+                                        >
+                                          ลบ
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateList([...list, ''])}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>เพิ่มข้อผลลัพธ์</span>
+                                  </button>
                                 </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => updateList([...list, ''])}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>เพิ่มข้อผลลัพธ์</span>
-                              </button>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <div className="sm:col-span-2 space-y-2.5">
-                        <label className="block text-[16px] font-medium text-slate-700">
-                          การประเมินผล: KPI (ตัวชี้วัด)
-                        </label>
-                        {(() => {
-                          const list = str(item.kpi)
-                            ? str(item.kpi).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
-                            : [''];
-                          const updateList = (nextList: string[]) => {
-                            if (nextList.length <= 1 && !nextList[0]?.trim()) {
-                              updateItem(idx, { kpi: '' });
-                              return;
-                            }
-                            const combined = nextList
-                              .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
-                              .join('\n');
-                            updateItem(idx, { kpi: combined });
-                          };
-                          return (
-                            <div className="space-y-2">
-                              {list.map((val, lIdx) => (
-                                <div key={lIdx} className="flex items-center gap-1">
-                                  <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
-                                  <input
-                                    type="text"
-                                    value={val}
-                                    onChange={(e) => {
-                                      const next = [...list];
-                                      next[lIdx] = e.target.value;
-                                      updateList(next);
-                                    }}
-                                    placeholder={`ตัวชี้วัด (KPI) ข้อที่ ${lIdx + 1}`}
-                                    className={inputClass}
-                                  />
-                                  {list.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = list.filter((_, i) => i !== lIdx);
-                                        updateList(next);
-                                      }}
-                                      className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
-                                    >
-                                      ลบ
-                                    </button>
-                                  )}
+                              );
+                            })()}
+                          </div>
+                          <div className="sm:col-span-2 space-y-2.5">
+                            <label className="block text-[16px] font-medium text-slate-700">
+                              การประเมินผล: KPI (ตัวชี้วัด)
+                            </label>
+                            {(() => {
+                              const list = str(item.kpi)
+                                ? str(item.kpi).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
+                                : [''];
+                              const updateList = (nextList: string[]) => {
+                                if (nextList.length <= 1 && !nextList[0]?.trim()) {
+                                  updateItem(idx, { kpi: '' });
+                                  return;
+                                }
+                                const combined = nextList
+                                  .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
+                                  .join('\n');
+                                updateItem(idx, { kpi: combined });
+                              };
+                              return (
+                                <div className="space-y-2">
+                                  {list.map((val, lIdx) => (
+                                    <div key={lIdx} className="flex items-center gap-1">
+                                      <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
+                                      <input
+                                        type="text"
+                                        value={val}
+                                        onChange={(e) => {
+                                          const next = [...list];
+                                          next[lIdx] = e.target.value;
+                                          updateList(next);
+                                        }}
+                                        placeholder={`ตัวชี้วัด (KPI) ข้อที่ ${lIdx + 1}`}
+                                        className={inputClass}
+                                      />
+                                      {list.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = list.filter((_, i) => i !== lIdx);
+                                            updateList(next);
+                                          }}
+                                          className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
+                                        >
+                                          ลบ
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateList([...list, ''])}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>เพิ่มข้อ KPI</span>
+                                  </button>
                                 </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => updateList([...list, ''])}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>เพิ่มข้อ KPI</span>
-                              </button>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <div className="sm:col-span-2 space-y-2.5">
-                        <label className="block text-[16px] font-medium text-slate-700">
-                          วิธีการประเมินผล
-                        </label>
-                        {(() => {
-                          const list = str(item.evalMethod)
-                            ? str(item.evalMethod).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
-                            : [''];
-                          const updateList = (nextList: string[]) => {
-                            if (nextList.length <= 1 && !nextList[0]?.trim()) {
-                              updateItem(idx, { evalMethod: '' });
-                              return;
-                            }
-                            const combined = nextList
-                              .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
-                              .join('\n');
-                            updateItem(idx, { evalMethod: combined });
-                          };
-                          return (
-                            <div className="space-y-2">
-                              {list.map((val, lIdx) => (
-                                <div key={lIdx} className="flex items-center gap-1">
-                                  <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
-                                  <input
-                                    type="text"
-                                    value={val}
-                                    onChange={(e) => {
-                                      const next = [...list];
-                                      next[lIdx] = e.target.value;
-                                      updateList(next);
-                                    }}
-                                    placeholder={`วิธีการประเมินผลข้อที่ ${lIdx + 1}`}
-                                    className={inputClass}
-                                  />
-                                  {list.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const next = list.filter((_, i) => i !== lIdx);
-                                        updateList(next);
-                                      }}
-                                      className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
-                                    >
-                                      ลบ
-                                    </button>
-                                  )}
+                              );
+                            })()}
+                          </div>
+                          <div className="sm:col-span-2 space-y-2.5">
+                            <label className="block text-[16px] font-medium text-slate-700">
+                              วิธีการประเมินผล
+                            </label>
+                            {(() => {
+                              const list = str(item.evalMethod)
+                                ? str(item.evalMethod).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
+                                : [''];
+                              const updateList = (nextList: string[]) => {
+                                if (nextList.length <= 1 && !nextList[0]?.trim()) {
+                                  updateItem(idx, { evalMethod: '' });
+                                  return;
+                                }
+                                const combined = nextList
+                                  .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
+                                  .join('\n');
+                                updateItem(idx, { evalMethod: combined });
+                              };
+                              return (
+                                <div className="space-y-2">
+                                  {list.map((val, lIdx) => (
+                                    <div key={lIdx} className="flex items-center gap-1">
+                                      <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
+                                      <input
+                                        type="text"
+                                        value={val}
+                                        onChange={(e) => {
+                                          const next = [...list];
+                                          next[lIdx] = e.target.value;
+                                          updateList(next);
+                                        }}
+                                        placeholder={`วิธีการประเมินผลข้อที่ ${lIdx + 1}`}
+                                        className={inputClass}
+                                      />
+                                      {list.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = list.filter((_, i) => i !== lIdx);
+                                            updateList(next);
+                                          }}
+                                          className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
+                                        >
+                                          ลบ
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateList([...list, ''])}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>เพิ่มวิธีการประเมินผล</span>
+                                  </button>
                                 </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => updateList([...list, ''])}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>เพิ่มวิธีการประเมินผล</span>
-                              </button>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                      <div className="sm:col-span-2 space-y-2">
-                        <div className="text-[16px] font-medium text-slate-700">
-                          ผู้รับผิดชอบ
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-                          <div>
-                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
-                              คำนำหน้า
-                            </label>
-                            <select
-                              value={str(item.prefix || 'นาย')}
-                              onChange={(e) => updateItem(idx, { prefix: e.target.value })}
-                              className={inputClass}
-                            >
-                              {str(item.prefix) &&
-                                !['นาย', 'นางสาว', 'นาง'].includes(str(item.prefix)) && (
-                                  <option value={str(item.prefix)}>{str(item.prefix)}</option>
-                                )}
-                              <option value="นาย">นาย</option>
-                              <option value="นางสาว">นางสาว</option>
-                              <option value="นาง">นาง</option>
-                            </select>
+                              );
+                            })()}
                           </div>
-                          <div>
-                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
-                              ชื่อ
-                            </label>
-                            <input
-                              type="text"
-                              value={str(item.firstName)}
-                              onChange={(e) => updateItem(idx, { firstName: e.target.value })}
-                              placeholder="ชื่อ"
-                              className={inputClass}
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
-                              สกุล
-                            </label>
-                            <input
-                              type="text"
-                              value={str(item.lastName)}
-                              onChange={(e) => updateItem(idx, { lastName: e.target.value })}
-                              placeholder="สกุล"
-                              className={inputClass}
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
-                              ตำแหน่ง
-                            </label>
-                            <input
-                              type="text"
-                              value={str(item.position)}
-                              onChange={(e) => updateItem(idx, { position: e.target.value })}
-                              placeholder="ตำแหน่ง"
-                              className={inputClass}
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
-                              ระดับ
-                            </label>
-                            <input
-                              type="text"
-                              value={str(item.level)}
-                              onChange={(e) => updateItem(idx, { level: e.target.value })}
-                              placeholder="ชำนาญการ / ปฏิบัติการ"
-                              className={inputClass}
-                            />
-                          </div>
-                        </div>
-                      </div>
+                        </>
+                      )}
 
                       {!readOnly && details.items.length < MAX_PLAN_ITEMS && idx === details.items.length - 1 && (
                         <div className="sm:col-span-2 pt-2">
@@ -2106,21 +2194,28 @@ function ReadOnlyPlanTable({ planType, items }: { planType: PlanType; items: Pla
         {items.map((item, idx) => (
           <div key={idx} className="bg-white border border-slate-200 rounded-lg p-4 text-[16px] leading-snug space-y-2.5">
             <div className="font-semibold text-slate-900 pb-2 border-b border-slate-100">
-              {idx + 1}. {str(item.activityName)}
+              กิจกรรมที่ {idx + 1}. {str(item.activityName)}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {idx === 0 && (
+                <>
+                  <div>
+                    <span className="text-slate-500 block">หลักการและเหตุผล</span>
+                    <p className="text-slate-800 whitespace-pre-line mt-0.5">{str(item.rationale)}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">วัตถุประสงค์</span>
+                    <p className="text-slate-800 whitespace-pre-line mt-0.5">{str(item.objectives)}</p>
+                  </div>
+                </>
+              )}
               <div>
-                <span className="text-slate-500 block">หลักการและเหตุผล</span>
-                <p className="text-slate-800 whitespace-pre-line mt-0.5">{str(item.rationale)}</p>
-              </div>
-              <div>
-                <span className="text-slate-500 block">วัตถุประสงค์</span>
-                <p className="text-slate-800 whitespace-pre-line mt-0.5">{str(item.objectives)}</p>
-              </div>
-              <div>
-                <span className="text-slate-500 block">พื้นที่เป้าหมาย / กลุ่มเป้าหมาย</span>
+                <span className="text-slate-500 block">
+                  {idx === 0 ? 'พื้นที่เป้าหมาย / กลุ่มเป้าหมาย' : 'กลุ่มเป้าหมาย'}
+                </span>
                 <p className="text-slate-800 mt-0.5">
-                  {str(item.targetArea)} · {str(item.targetGroup)}
+                  {idx === 0 ? `${str(item.targetArea)} · ` : ''}
+                  {str(item.targetGroup)}
                 </p>
               </div>
               <div>
@@ -2139,26 +2234,24 @@ function ReadOnlyPlanTable({ planType, items }: { planType: PlanType; items: Pla
                   </div>
                 )}
               </div>
-              <div>
-                <span className="text-slate-500 block">ผลผลิต / ผลลัพธ์</span>
-                <p className="text-slate-800 whitespace-pre-line mt-0.5">
-                  ผลผลิต: {str(item.outputs)}
-                  {'\n'}ผลลัพธ์: {str(item.outcomes)}
-                </p>
-              </div>
-              <div>
-                <span className="text-slate-500 block">KPI ตัวชี้วัด / วิธีประเมินผล</span>
-                <p className="text-slate-800 whitespace-pre-line mt-0.5">
-                  KPI: {str(item.kpi)}
-                  {'\n'}ประเมินผล: {str(item.evalMethod)}
-                </p>
-              </div>
-              <div className="sm:col-span-2">
-                <span className="text-slate-500 block">ผู้รับผิดชอบ</span>
-                <p className="text-slate-900 mt-0.5">
-                  {item.prefix || ''} {str(item.firstName)} {str(item.lastName)} (ตำแหน่ง: {str(item.position)} ระดับ: {str(item.level)})
-                </p>
-              </div>
+              {idx === 0 && (
+                <>
+                  <div>
+                    <span className="text-slate-500 block">ผลผลิต / ผลลัพธ์</span>
+                    <p className="text-slate-800 whitespace-pre-line mt-0.5">
+                      ผลผลิต: {str(item.outputs)}
+                      {'\n'}ผลลัพธ์: {str(item.outcomes)}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">KPI ตัวชี้วัด / วิธีประเมินผล</span>
+                    <p className="text-slate-800 whitespace-pre-line mt-0.5">
+                      KPI: {str(item.kpi)}
+                      {'\n'}ประเมินผล: {str(item.evalMethod)}
+                    </p>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         ))}
