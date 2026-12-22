@@ -7,6 +7,7 @@ import { OfficialPlanPrintSheet, type ResponsiblePersonPatch } from './OfficialP
 
 interface PlanExportPreviewModalProps {
   projects: ProjectRecord[] | null;
+  planHeaderPeriodText?: string;
   canEditProject?: (project: ProjectRecord) => boolean;
   onUpdateItemDuration?: (projectId: string, itemIndex: number, nextDuration: string) => void;
   onUpdateItemBudget?: (
@@ -27,6 +28,7 @@ interface PlanExportPreviewModalProps {
 
 export function PlanExportPreviewModal({
   projects,
+  planHeaderPeriodText,
   canEditProject,
   onUpdateItemDuration,
   onUpdateItemBudget,
@@ -158,6 +160,7 @@ export function PlanExportPreviewModal({
                   <OfficialPlanPrintSheet
                     project={project}
                     isLast={idx === projects.length - 1}
+                    planHeaderPeriodText={planHeaderPeriodText}
                     onUpdateItemDuration={
                       editable && onUpdateItemDuration
                         ? (itemIndex, nextDuration) =>

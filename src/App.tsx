@@ -2,17 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   FileSpreadsheet,
-  KeyRound,
   Lock,
   LogOut,
   Plus,
   Printer,
   Search,
+  Settings,
   ShieldCheck,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
 import { AdminAuthModal, type AdminModalMode } from './components/AdminAuthModal';
+import { AdminSettingsModal } from './components/AdminSettingsModal';
 import { FinancialReportView } from './components/FinancialReportView';
 import { OfficialPlanPrintSheet } from './components/OfficialPlanPrintSheet';
 import { PlanExportPreviewModal } from './components/PlanExportPreviewModal';
@@ -29,9 +30,11 @@ import {
 import {
   clearInMemoryAdminSession,
   fetchAdminStatus,
+  fetchPublicSettings,
   getInMemoryAdminSession,
   logoutAdmin,
   type AdminSession,
+  type SystemSettings,
 } from './services/adminAuthService';
 import { MISSION_GROUPS } from './data/organizationUnits';
 import {
@@ -101,6 +104,13 @@ export default function App() {
     getInMemoryAdminSession()
   );
   const [adminModalMode, setAdminModalMode] = useState<AdminModalMode | null>(null);
+  const [isAdminSettingsOpen, setIsAdminSettingsOpen] = useState(false);
+  const [systemSettings, setSystemSettings] = useState<SystemSettings>({
+    organizationName: 'โรงพยาบาลสมเด็จพระเจ้าตากสินมหาราช',
+    defaultFiscalYear: '2570',
+    planHeaderPeriodText: 'ประจำปีงบประมาณ พ.ศ. 2570-2571 (15 เดือน)',
+    contactNote: '',
+  });
   const [portalRole, setPortalRole] = useState<PortalRole>('user');
 
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
@@ -156,6 +166,16 @@ export default function App() {
       .finally(() => {
         adminChecked = true;
         maybeMarkReady();
+      });
+
+    void fetchPublicSettings()
+      .then((settings) => {
+        if (active) {
+          setSystemSettings(settings);
+        }
+      })
+      .catch(() => {
+        // Keep safe built-in defaults if offline
       });
 
     const unsub = onAuthStateChanged(auth, (nextUser) => {
@@ -557,6 +577,8 @@ export default function App() {
     <>
       {!showWorkspace ? (
         <PortalLandingView
+          organizationName={systemSettings.organizationName}
+          contactNote={systemSettings.contactNote}
           onSelectUserAction={handleSelectPortalUserAction}
           onAdminAuthenticated={(session) => {
             setAdminSession(session);
@@ -783,16 +805,14 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
             {isAdminModeActive && (
               <>
-                {adminSession?.source === 'claimed' && (
-                  <button
-                    type="button"
-                    onClick={() => setAdminModalMode('change')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-800 bg-white/90 border border-violet-200 rounded-lg hover:bg-violet-50 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-violet-600" />
-                    <span>เปลี่ยนรหัสแอดมิน</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setIsAdminSettingsOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-violet-800 bg-white/90 border border-violet-200 rounded-lg hover:bg-violet-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Settings className="w-3.5 h-3.5 text-violet-600" />
+                  <span>ตั้งค่าแอดมิน</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleLockAdminMode()}
@@ -1140,6 +1160,7 @@ export default function App() {
         isOpen={isFormOpen}
         editingProject={editingProject}
         defaultSubmitterName={user?.displayName || ''}
+        defaultFiscalYear={systemSettings.defaultFiscalYear}
         onClose={() => {
           setIsFormOpen(false);
           setEditingProject(null);
@@ -1168,6 +1189,7 @@ export default function App() {
 
       <PlanExportPreviewModal
         projects={previewProjects}
+        planHeaderPeriodText={systemSettings.planHeaderPeriodText}
         canEditProject={canEditPreviewProject}
         onUpdateItemDuration={(projectId, itemIndex, nextDuration) => {
           void handleUpdatePreviewItemDuration(projectId, itemIndex, nextDuration);
@@ -1196,6 +1218,7 @@ export default function App() {
             key={`print-${project.id}`}
             project={project}
             isLast={idx === printQueue.length - 1}
+            planHeaderPeriodText={systemSettings.planHeaderPeriodText}
           />
         ))}
       </div>
@@ -1212,6 +1235,18 @@ export default function App() {
           setPortalRole('admin');
           setIsGuestPortalActive(true);
           if (viewMode === 'finance') setViewMode('table');
+        }}
+      />
+
+      <AdminSettingsModal
+        isOpen={isAdminSettingsOpen}
+        activeSession={adminSession}
+        onClose={() => setIsAdminSettingsOpen(false)}
+        onSessionUpdated={(session) => {
+          setAdminSession(session);
+        }}
+        onSettingsUpdated={(nextSettings) => {
+          setSystemSettings(nextSettings);
         }}
       />
     </>

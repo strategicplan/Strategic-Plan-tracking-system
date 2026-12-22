@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -7,6 +7,7 @@ import {
   EyeOff,
   FilePlus2,
   Lock,
+  RefreshCw,
   ShieldCheck,
   User,
 } from 'lucide-react';
@@ -20,11 +21,15 @@ import {
 export type PortalUserIntent = 'create' | 'track' | 'finance';
 
 interface PortalLandingViewProps {
+  organizationName?: string;
+  contactNote?: string;
   onSelectUserAction: (intent: PortalUserIntent) => void;
   onAdminAuthenticated: (session: AdminSession) => void;
 }
 
 export function PortalLandingView({
+  organizationName = 'โรงพยาบาลสมเด็จพระเจ้าตากสินมหาราช',
+  contactNote = '',
   onSelectUserAction,
   onAdminAuthenticated,
 }: PortalLandingViewProps) {
@@ -41,28 +46,39 @@ export function PortalLandingView({
 
   const [isSubmittingAdmin, setIsSubmittingAdmin] = useState(false);
   const [adminError, setAdminError] = useState('');
+  const statusReqIdRef = useRef(0);
+
+  const checkAdminStatus = useCallback(async () => {
+    const reqId = ++statusReqIdRef.current;
+    setStatusLoading(true);
+    setAdminError('');
+    try {
+      const res = await fetchAdminStatus();
+      if (statusReqIdRef.current !== reqId) return;
+      setConfigured(res.configured);
+      setStatusLoaded(true);
+      if (!res.configured) {
+        setUsername((prev) => prev || 'admin');
+      }
+    } catch (err) {
+      if (statusReqIdRef.current !== reqId) return;
+      setAdminError(
+        err instanceof Error ? err.message : 'ไม่สามารถตรวจสอบสถานะระบบแอดมินได้'
+      );
+    } finally {
+      if (statusReqIdRef.current === reqId) {
+        setStatusLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (activeTab !== 'admin' || statusLoaded) return;
-    setStatusLoading(true);
-    setAdminError('');
-    fetchAdminStatus()
-      .then((res) => {
-        setConfigured(res.configured);
-        setStatusLoaded(true);
-        if (!res.configured) {
-          setUsername('admin');
-        }
-      })
-      .catch((err) => {
-        setAdminError(
-          err instanceof Error ? err.message : 'ไม่สามารถตรวจสอบสถานะระบบแอดมินได้'
-        );
-      })
-      .finally(() => {
-        setStatusLoading(false);
-      });
-  }, [activeTab, statusLoaded]);
+    void checkAdminStatus();
+    return () => {
+      statusReqIdRef.current += 1;
+    };
+  }, [activeTab, statusLoaded, checkAdminStatus]);
 
   const isFirstRunSetup = !configured;
 
@@ -131,8 +147,13 @@ export function PortalLandingView({
             ระบบบริหารและติดตามแผนงาน
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            โรงพยาบาลสมเด็จพระเจ้าตากสินมหาราช
+            {organizationName}
           </p>
+          {contactNote && (
+            <p className="mt-1 text-xs text-slate-400">
+              {contactNote}
+            </p>
+          )}
         </div>
 
         {/* Centered Portal Card */}
@@ -346,8 +367,18 @@ export function PortalLandingView({
                   )}
 
                   {adminError && (
-                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                      {adminError}
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start justify-between gap-2.5">
+                      <span className="leading-relaxed">{adminError}</span>
+                      {!statusLoaded && (
+                        <button
+                          type="button"
+                          onClick={() => void checkAdminStatus()}
+                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-medium hover:bg-rose-100/70 transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>ลองใหม่</span>
+                        </button>
+                      )}
                     </div>
                   )}
 

@@ -34,6 +34,7 @@ export interface ResponsiblePersonPatch {
 interface OfficialPlanPrintSheetProps {
   project: ProjectRecord;
   isLast?: boolean;
+  planHeaderPeriodText?: string;
   onUpdateItemDuration?: (itemIndex: number, nextDuration: string) => void;
   onUpdateItemBudget?: (
     itemIndex: number,
@@ -105,6 +106,7 @@ function getEffectiveDetails(project: ProjectRecord): PlanDetails {
 export function OfficialPlanPrintSheet({
   project,
   isLast = true,
+  planHeaderPeriodText,
   onUpdateItemDuration,
   onUpdateItemBudget,
   onUpdateItemResponsible,
@@ -123,6 +125,7 @@ export function OfficialPlanPrintSheet({
         <Plan1Sheet
           project={project}
           details={details}
+          planHeaderPeriodText={planHeaderPeriodText}
           onUpdateItemDuration={onUpdateItemDuration}
           onUpdateItemBudget={onUpdateItemBudget}
           onUpdateItemResponsible={onUpdateItemResponsible}
@@ -700,6 +703,7 @@ function Plan1HeaderSelectCell({
 function Plan1Sheet({
   project,
   details,
+  planHeaderPeriodText,
   onUpdateItemDuration,
   onUpdateItemBudget,
   onUpdateItemResponsible,
@@ -708,6 +712,7 @@ function Plan1Sheet({
 }: {
   project: ProjectRecord;
   details: PlanDetails;
+  planHeaderPeriodText?: string;
   onUpdateItemDuration?: (itemIndex: number, nextDuration: string) => void;
   onUpdateItemBudget?: (
     itemIndex: number,
@@ -719,7 +724,8 @@ function Plan1Sheet({
 }) {
   const rawUnit = project.responsibleUnit?.trim() || '';
   const unitLabel = rawUnit ? rawUnit.replace(/^กลุ่มงาน\s*/, '') : '........';
-  const yearLabel = '2570-2571 (15 เดือน)';
+  const periodLabel =
+    planHeaderPeriodText?.trim() || 'ประจำปีงบประมาณ พ.ศ. 2570-2571 (15 เดือน)';
   const items = details.items.length > 0 ? details.items : [{} as PlanItemMap];
   const rowCount = items.length;
   const isTailEmpty = (predicate: (it: PlanItemMap) => boolean): boolean =>
@@ -746,7 +752,7 @@ function Plan1Sheet({
   return (
     <div className="space-y-2 leading-[1.2]">
       <div className="text-center font-bold">
-        แผนปฏิบัติการกลุ่มงาน{unitLabel} ประจำปีงบประมาณ พ.ศ. {yearLabel}
+        แผนปฏิบัติการกลุ่มงาน{unitLabel} {periodLabel}
       </div>
 
       <table className="w-full border-collapse border border-black table-fixed">

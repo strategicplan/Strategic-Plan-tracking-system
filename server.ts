@@ -5,6 +5,8 @@ import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 
+type AdminSource = 'env' | 'claimed' | 'extra';
+
 interface StoredAdminCredential {
   username: string;
   salt: string;
@@ -12,24 +14,51 @@ interface StoredAdminCredential {
   updatedAt: string;
 }
 
+interface StoredAdditionalAdmin {
+  username: string;
+  displayName: string;
+  salt: string;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface PublicSystemSettings {
+  organizationName: string;
+  defaultFiscalYear: string;
+  planHeaderPeriodText: string;
+  contactNote: string;
+  updatedAt: string;
+}
+
 interface AdminSessionPayload {
   jti: string;
   username: string;
-  source: 'env' | 'claimed';
+  source: AdminSource;
   exp: number;
 }
 
 interface StoredAdminSession {
   username: string;
-  source: 'env' | 'claimed';
+  source: AdminSource;
   exp: number;
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const CREDENTIAL_FILE = path.join(DATA_DIR, 'admin-credentials.json');
+const ADMIN_ACCOUNTS_FILE = path.join(DATA_DIR, 'admin-accounts.json');
+const SYSTEM_SETTINGS_FILE = path.join(DATA_DIR, 'system-settings.json');
 const SESSIONS_FILE = path.join(DATA_DIR, 'admin-sessions.json');
 const SESSION_COOKIE_NAME = 'admin_session';
+
+const DEFAULT_SYSTEM_SETTINGS: PublicSystemSettings = {
+  organizationName: 'โรงพยาบาลสมเด็จพระเจ้าตากสินมหาราช',
+  defaultFiscalYear: '2570',
+  planHeaderPeriodText: 'ประจำปีงบประมาณ พ.ศ. 2570-2571 (15 เดือน)',
+  contactNote: '',
+  updatedAt: '',
+};
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 hours
 const SESSION_TTL_SEC = Math.floor(SESSION_TTL_MS / 1000);
 const SESSION_SECRET =
@@ -57,7 +86,7 @@ function loadSessionsFromDisk(): void {
         /^[a-f0-9]{64}$/.test(tokenHash) &&
         entry &&
         typeof entry.username === 'string' &&
-        (entry.source === 'env' || entry.source === 'claimed') &&
+        (entry.source === 'env' || entry.source === 'claimed' || entry.source === 'extra') &&
         typeof entry.exp === 'number' &&
         entry.exp > now
       ) {
@@ -164,6 +193,107 @@ function readClaimedCredentials(): StoredAdminCredential | null {
   } catch {
     return null;
   }
+}
+
+function readAdditionalAdmins(): StoredAdditionalAdmin[] {
+  try {
+    if (!fs.existsSync(ADMIN_ACCOUNTS_FILE)) return [];
+    const raw = fs.readFileSync(ADMIN_ACCOUNTS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Partial<StoredAdditionalAdmin> => Boolean(item && typeof item === 'object'))
+      .filter(
+        (item): item is StoredAdditionalAdmin =>
+          typeof item.username === 'string' &&
+          item.username.length > 0 &&
+          typeof item.salt === 'string' &&
+          item.salt.length > 0 &&
+          typeof item.passwordHash === 'string' &&
+          item.passwordHash.length > 0
+      )
+      .map((item) => ({
+        username: item.username,
+        displayName: typeof item.displayName === 'string' ? item.displayName : item.username,
+        salt: item.salt,
+        passwordHash: item.passwordHash,
+        createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+        updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function writeAdditionalAdmins(accounts: StoredAdditionalAdmin[]): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(ADMIN_ACCOUNTS_FILE, JSON.stringify(accounts, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+}
+
+function getPrimaryAdminInfo(): { username: string; source: 'env' | 'claimed' } | null {
+  const envCreds = getEnvCredentials();
+  if (envCreds) {
+    return { username: envCreds.username, source: 'env' };
+  }
+  const claimed = readClaimedCredentials();
+  if (claimed) {
+    return { username: claimed.username, source: 'claimed' };
+  }
+  return null;
+}
+
+function sanitizeSettingString(raw: unknown, fallback: string, maxLen: number): string {
+  if (typeof raw !== 'string') return fallback;
+  return raw.trim().slice(0, maxLen);
+}
+
+function readSystemSettings(): PublicSystemSettings {
+  try {
+    if (!fs.existsSync(SYSTEM_SETTINGS_FILE)) return { ...DEFAULT_SYSTEM_SETTINGS };
+    const raw = fs.readFileSync(SYSTEM_SETTINGS_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<PublicSystemSettings>;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_SYSTEM_SETTINGS };
+    const org = sanitizeSettingString(
+      parsed.organizationName,
+      DEFAULT_SYSTEM_SETTINGS.organizationName,
+      160
+    );
+    const year = sanitizeSettingString(
+      parsed.defaultFiscalYear,
+      DEFAULT_SYSTEM_SETTINGS.defaultFiscalYear,
+      20
+    );
+    const period = sanitizeSettingString(
+      parsed.planHeaderPeriodText,
+      DEFAULT_SYSTEM_SETTINGS.planHeaderPeriodText,
+      160
+    );
+    const contact = sanitizeSettingString(
+      parsed.contactNote,
+      DEFAULT_SYSTEM_SETTINGS.contactNote,
+      200
+    );
+    return {
+      organizationName: org || DEFAULT_SYSTEM_SETTINGS.organizationName,
+      defaultFiscalYear: year || DEFAULT_SYSTEM_SETTINGS.defaultFiscalYear,
+      planHeaderPeriodText: period || DEFAULT_SYSTEM_SETTINGS.planHeaderPeriodText,
+      contactNote: contact,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+    };
+  } catch {
+    return { ...DEFAULT_SYSTEM_SETTINGS };
+  }
+}
+
+function writeSystemSettings(settings: PublicSystemSettings): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(SYSTEM_SETTINGS_FILE, JSON.stringify(settings, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
 }
 
 function getCredentialSource(): 'env' | 'claimed' | 'unconfigured' {
@@ -287,7 +417,7 @@ function issueSessionToken(
   req: Request,
   res: Response,
   username: string,
-  source: 'env' | 'claimed'
+  source: AdminSource
 ): {
   token: string;
   expiresAt: number;
@@ -326,7 +456,14 @@ function extractRequestToken(req: Request): string | null {
   return parseCookieHeader(req.headers.cookie, SESSION_COOKIE_NAME);
 }
 
-function isCurrentAdminIdentity(username: string, source: 'env' | 'claimed'): boolean {
+function isCurrentAdminIdentity(username: string, source: AdminSource): boolean {
+  if (source === 'extra') {
+    const primary = getPrimaryAdminInfo();
+    if (primary && primary.username === username) {
+      return false;
+    }
+    return readAdditionalAdmins().some((item) => item.username === username);
+  }
   const envCreds = getEnvCredentials();
   if (envCreds) {
     return source === 'env' && username === envCreds.username;
@@ -378,7 +515,7 @@ function verifySessionToken(req: Request): AdminSessionPayload | null {
     if (
       typeof decoded.jti !== 'string' ||
       typeof decoded.username !== 'string' ||
-      (decoded.source !== 'env' && decoded.source !== 'claimed') ||
+      (decoded.source !== 'env' && decoded.source !== 'claimed' && decoded.source !== 'extra') ||
       typeof decoded.exp !== 'number'
     ) {
       return null;
@@ -399,6 +536,10 @@ function verifySessionToken(req: Request): AdminSessionPayload | null {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '32kb' }));
+  app.use('/api/admin', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   app.get('/api/admin/status', (req: Request, res: Response) => {
     const source = getCredentialSource();
@@ -497,19 +638,35 @@ async function startServer() {
     if (envCreds) {
       const userOk = constantTimeStringEqual(rawUser, envCreds.username);
       const passOk = constantTimeStringEqual(rawPass, envCreds.password);
-      if (!userOk || !passOk) {
-        recordFailedAttempt(ip);
-        res.status(401).json({ error: 'รหัสผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' });
+      if (userOk && passOk) {
+        clearFailedAttempts(ip);
+        const session = issueSessionToken(req, res, envCreds.username, 'env');
+        res.json({
+          token: session.token,
+          username: envCreds.username,
+          source: 'env',
+          expiresAt: session.expiresAt,
+        });
         return;
       }
-      clearFailedAttempts(ip);
-      const session = issueSessionToken(req, res, envCreds.username, 'env');
-      res.json({
-        token: session.token,
-        username: envCreds.username,
-        source: 'env',
-        expiresAt: session.expiresAt,
-      });
+      if (!userOk) {
+        const extra = readAdditionalAdmins().find((item) =>
+          constantTimeStringEqual(rawUser, item.username)
+        );
+        if (extra && verifyPasswordHash(rawPass, extra.salt, extra.passwordHash)) {
+          clearFailedAttempts(ip);
+          const session = issueSessionToken(req, res, extra.username, 'extra');
+          res.json({
+            token: session.token,
+            username: extra.username,
+            source: 'extra',
+            expiresAt: session.expiresAt,
+          });
+          return;
+        }
+      }
+      recordFailedAttempt(ip);
+      res.status(401).json({ error: 'รหัสผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' });
       return;
     }
 
@@ -523,20 +680,37 @@ async function startServer() {
 
     const userOk = constantTimeStringEqual(rawUser, claimed.username);
     const passOk = verifyPasswordHash(rawPass, claimed.salt, claimed.passwordHash);
-    if (!userOk || !passOk) {
-      recordFailedAttempt(ip);
-      res.status(401).json({ error: 'รหัสผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' });
+    if (userOk && passOk) {
+      clearFailedAttempts(ip);
+      const session = issueSessionToken(req, res, claimed.username, 'claimed');
+      res.json({
+        token: session.token,
+        username: claimed.username,
+        source: 'claimed',
+        expiresAt: session.expiresAt,
+      });
       return;
     }
 
-    clearFailedAttempts(ip);
-    const session = issueSessionToken(req, res, claimed.username, 'claimed');
-    res.json({
-      token: session.token,
-      username: claimed.username,
-      source: 'claimed',
-      expiresAt: session.expiresAt,
-    });
+    if (!userOk) {
+      const extra = readAdditionalAdmins().find((item) =>
+        constantTimeStringEqual(rawUser, item.username)
+      );
+      if (extra && verifyPasswordHash(rawPass, extra.salt, extra.passwordHash)) {
+        clearFailedAttempts(ip);
+        const session = issueSessionToken(req, res, extra.username, 'extra');
+        res.json({
+          token: session.token,
+          username: extra.username,
+          source: 'extra',
+          expiresAt: session.expiresAt,
+        });
+        return;
+      }
+    }
+
+    recordFailedAttempt(ip);
+    res.status(401).json({ error: 'รหัสผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' });
   });
 
   app.post('/api/admin/change-credentials', (req: Request, res: Response) => {
@@ -550,9 +724,80 @@ async function startServer() {
       return;
     }
 
+    if (session.source === 'extra') {
+      const accounts = readAdditionalAdmins();
+      const idx = accounts.findIndex((item) => item.username === session.username);
+      if (idx === -1) {
+        res.status(404).json({ error: 'ไม่พบบัญชีแอดมินนี้ในระบบ' });
+        return;
+      }
+      const target = accounts[idx];
+      const body = req.body as Record<string, unknown> | undefined;
+      const currentPassword =
+        typeof body?.currentPassword === 'string' ? body.currentPassword : '';
+      const nextUsername = validateUsername(body?.newUsername ?? target.username);
+      const nextPassword = validatePassword(body?.newPassword);
+
+      if (!verifyPasswordHash(currentPassword, target.salt, target.passwordHash)) {
+        res.status(401).json({ error: 'รหัสผ่านเดิมไม่ถูกต้อง' });
+        return;
+      }
+      if (!nextUsername) {
+        res.status(400).json({
+          error: 'ชื่อผู้ใช้แอดมินใหม่ต้องยาว 3–32 ตัวอักษร และใช้ได้เฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข หรือ _ . - @',
+        });
+        return;
+      }
+      if (!nextPassword) {
+        res.status(400).json({
+          error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร (สูงสุด 128 ตัวอักษร)',
+        });
+        return;
+      }
+      const primary = getPrimaryAdminInfo();
+      const conflictWithPrimary = primary && primary.username === nextUsername;
+      const conflictWithOther = accounts.some(
+        (item, itemIdx) => itemIdx !== idx && item.username === nextUsername
+      );
+      if (conflictWithPrimary || conflictWithOther) {
+        res.status(409).json({ error: 'ชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น' });
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = hashPassword(nextPassword, salt);
+      accounts[idx] = {
+        ...target,
+        username: nextUsername,
+        salt,
+        passwordHash,
+        updatedAt: new Date().toISOString(),
+      };
+      try {
+        writeAdditionalAdmins(accounts);
+      } catch {
+        res.status(500).json({ error: 'ไม่สามารถอัปเดตรหัสแอดมินได้' });
+        return;
+      }
+      for (const [tokenHash, entry] of activeSessions.entries()) {
+        if (entry.source === 'extra' && entry.username === session.username) {
+          activeSessions.delete(tokenHash);
+        }
+      }
+      revokedTokens.add(session.jti);
+      const nextSession = issueSessionToken(req, res, nextUsername, 'extra');
+      res.json({
+        token: nextSession.token,
+        username: nextUsername,
+        source: 'extra',
+        expiresAt: nextSession.expiresAt,
+      });
+      return;
+    }
+
     if (getEnvCredentials()) {
       res.status(400).json({
-        error: 'รหัสแอดมินถูกกำหนดผ่าน Secrets (ADMIN_USERNAME / ADMIN_PASSWORD) กรุณาแก้ไขที่ Settings -> Secrets',
+        error: 'รหัสแอดมินหลักถูกกำหนดผ่าน Secrets (ADMIN_USERNAME / ADMIN_PASSWORD) กรุณาแก้ไขที่ Settings -> Secrets',
       });
       return;
     }
@@ -583,6 +828,12 @@ async function startServer() {
       res.status(400).json({
         error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร (สูงสุด 128 ตัวอักษร)',
       });
+      return;
+    }
+
+    const extraConflict = readAdditionalAdmins().some((item) => item.username === nextUsername);
+    if (extraConflict) {
+      res.status(409).json({ error: 'ชื่อผู้ใช้นี้ถูกใช้โดยบัญชีแอดมินอื่นแล้ว' });
       return;
     }
 
@@ -617,6 +868,238 @@ async function startServer() {
     });
   });
 
+  app.get('/api/admin/accounts', (req: Request, res: Response) => {
+    const session = verifySessionToken(req);
+    if (!session) {
+      res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อน' });
+      return;
+    }
+    const primary = getPrimaryAdminInfo();
+    const accounts = readAdditionalAdmins().map((item) => ({
+      username: item.username,
+      displayName: item.displayName,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    }));
+    const now = Date.now();
+    let activeSessionCount = 0;
+    for (const entry of activeSessions.values()) {
+      if (entry.exp > now && isCurrentAdminIdentity(entry.username, entry.source)) {
+        activeSessionCount += 1;
+      }
+    }
+    res.json({
+      primary,
+      accounts,
+      activeSessionCount,
+    });
+  });
+
+  app.post('/api/admin/accounts', (req: Request, res: Response) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: 'คำขอไม่ผ่านการตรวจสอบแหล่งที่มา' });
+      return;
+    }
+    const session = verifySessionToken(req);
+    if (!session) {
+      res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อนเพิ่มบัญชี' });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    const username = validateUsername(body?.username);
+    const password = validatePassword(body?.password);
+    const displayName = sanitizeSettingString(body?.displayName, '', 80);
+
+    if (!username) {
+      res.status(400).json({
+        error: 'ชื่อผู้ใช้ต้องยาว 3–32 ตัวอักษร และใช้ได้เฉพาะตัวอักษรภาษาอังกฤษ ตัวเลข หรือ _ . - @',
+      });
+      return;
+    }
+    if (!password) {
+      res.status(400).json({
+        error: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร (สูงสุด 128 ตัวอักษร)',
+      });
+      return;
+    }
+
+    const primary = getPrimaryAdminInfo();
+    const accounts = readAdditionalAdmins();
+    if (
+      (primary && primary.username === username) ||
+      accounts.some((item) => item.username === username)
+    ) {
+      res.status(409).json({ error: 'ชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว' });
+      return;
+    }
+    if (accounts.length >= 25) {
+      res.status(400).json({ error: 'เพิ่มบัญชีแอดมินได้สูงสุด 25 บัญชี' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = hashPassword(password, salt);
+    const nextItem: StoredAdditionalAdmin = {
+      username,
+      displayName: displayName || username,
+      salt,
+      passwordHash,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    try {
+      writeAdditionalAdmins([...accounts, nextItem]);
+    } catch {
+      res.status(500).json({ error: 'ไม่สามารถบันทึกบัญชีแอดมินใหม่ได้' });
+      return;
+    }
+
+    res.status(201).json({
+      username: nextItem.username,
+      displayName: nextItem.displayName,
+      createdAt: nextItem.createdAt,
+      updatedAt: nextItem.updatedAt,
+    });
+  });
+
+  app.delete('/api/admin/accounts/:username', (req: Request, res: Response) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: 'คำขอไม่ผ่านการตรวจสอบแหล่งที่มา' });
+      return;
+    }
+    const session = verifySessionToken(req);
+    if (!session) {
+      res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อนลบบัญชี' });
+      return;
+    }
+    const targetUsername = validateUsername(req.params.username);
+    if (!targetUsername) {
+      res.status(400).json({ error: 'ชื่อผู้ใช้ไม่ถูกต้อง' });
+      return;
+    }
+    const primary = getPrimaryAdminInfo();
+    if (primary && primary.username === targetUsername) {
+      res.status(400).json({ error: 'ไม่สามารถลบบัญชีแอดมินหลักได้' });
+      return;
+    }
+    if (session.source === 'extra' && session.username === targetUsername) {
+      res.status(400).json({ error: 'ไม่สามารถลบบัญชีที่กำลังเข้าสู่ระบบอยู่ได้' });
+      return;
+    }
+
+    const accounts = readAdditionalAdmins();
+    const nextAccounts = accounts.filter((item) => item.username !== targetUsername);
+    if (nextAccounts.length === accounts.length) {
+      res.status(404).json({ error: 'ไม่พบบัญชีแอดมินที่ต้องการลบ' });
+      return;
+    }
+
+    try {
+      writeAdditionalAdmins(nextAccounts);
+    } catch {
+      res.status(500).json({ error: 'ไม่สามารถลบบัญชีแอดมินได้' });
+      return;
+    }
+
+    for (const [tokenHash, entry] of activeSessions.entries()) {
+      if (entry.source === 'extra' && entry.username === targetUsername) {
+        activeSessions.delete(tokenHash);
+      }
+    }
+    saveSessionsToDisk();
+
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/revoke-other-sessions', (req: Request, res: Response) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: 'คำขอไม่ผ่านการตรวจสอบแหล่งที่มา' });
+      return;
+    }
+    const session = verifySessionToken(req);
+    if (!session) {
+      res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อน' });
+      return;
+    }
+    const currentToken = extractRequestToken(req);
+    const currentHash = currentToken ? hashSessionToken(currentToken) : '';
+    let revokedCount = 0;
+    for (const tokenHash of Array.from(activeSessions.keys())) {
+      if (tokenHash !== currentHash) {
+        activeSessions.delete(tokenHash);
+        revokedCount += 1;
+      }
+    }
+    saveSessionsToDisk();
+    res.json({ ok: true, revokedCount });
+  });
+
+  app.get('/api/settings/public', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const settings = readSystemSettings();
+    res.json({
+      organizationName: settings.organizationName,
+      defaultFiscalYear: settings.defaultFiscalYear,
+      planHeaderPeriodText: settings.planHeaderPeriodText,
+      contactNote: settings.contactNote,
+    });
+  });
+
+  app.get('/api/admin/settings', (req: Request, res: Response) => {
+    const session = verifySessionToken(req);
+    if (!session) {
+      res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อน' });
+      return;
+    }
+    res.json(readSystemSettings());
+  });
+
+  app.put('/api/admin/settings', (req: Request, res: Response) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: 'คำขอไม่ผ่านการตรวจสอบแหล่งที่มา' });
+      return;
+    }
+    const session = verifySessionToken(req);
+    if (!session) {
+      res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อนบันทึกการตั้งค่า' });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    const organizationName = sanitizeSettingString(body?.organizationName, '', 160);
+    const defaultFiscalYear = sanitizeSettingString(body?.defaultFiscalYear, '', 20);
+    const planHeaderPeriodText = sanitizeSettingString(body?.planHeaderPeriodText, '', 160);
+    const contactNote = sanitizeSettingString(body?.contactNote, '', 200);
+
+    if (!organizationName) {
+      res.status(400).json({ error: 'กรุณากรอกชื่อหน่วยงาน' });
+      return;
+    }
+    if (!/^\d{4}$/.test(defaultFiscalYear)) {
+      res.status(400).json({ error: 'ปีงบประมาณค่าตั้งต้นต้องเป็นตัวเลข 4 หลัก (เช่น 2570)' });
+      return;
+    }
+
+    const updated: PublicSystemSettings = {
+      organizationName,
+      defaultFiscalYear,
+      planHeaderPeriodText:
+        planHeaderPeriodText || DEFAULT_SYSTEM_SETTINGS.planHeaderPeriodText,
+      contactNote,
+      updatedAt: new Date().toISOString(),
+    };
+
+    try {
+      writeSystemSettings(updated);
+    } catch {
+      res.status(500).json({ error: 'ไม่สามารถบันทึกการตั้งค่าระบบได้' });
+      return;
+    }
+
+    res.json(updated);
+  });
+
   app.post('/api/admin/logout', (req: Request, res: Response) => {
     if (!isTrustedMutationOrigin(req)) {
       res.status(403).json({ error: 'คำขอไม่ผ่านการตรวจสอบแหล่งที่มา' });
@@ -633,6 +1116,10 @@ async function startServer() {
     }
     clearAdminSessionCookie(req, res);
     res.json({ ok: true });
+  });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'ไม่พบเส้นทาง API ที่ร้องขอ' });
   });
 
   if (process.env.NODE_ENV !== 'production') {

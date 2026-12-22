@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff, KeyRound, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import {
   changeAdminCredentials,
   fetchAdminStatus,
@@ -27,6 +27,7 @@ export function AdminAuthModal({
   onAuthenticated,
 }: AdminAuthModalProps) {
   const [statusLoading, setStatusLoading] = useState(false);
+  const [statusLoaded, setStatusLoaded] = useState(false);
   const [configured, setConfigured] = useState(true);
   const [source, setSource] = useState<AdminCredentialSource>('claimed');
 
@@ -38,6 +39,32 @@ export function AdminAuthModal({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const statusReqIdRef = useRef(0);
+
+  const checkStatus = useCallback(async () => {
+    const reqId = ++statusReqIdRef.current;
+    setStatusLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetchAdminStatus();
+      if (statusReqIdRef.current !== reqId) return;
+      setConfigured(res.configured);
+      setSource(res.source);
+      setStatusLoaded(true);
+      if (!res.configured) {
+        setUsername((prev) => prev || 'admin');
+      }
+    } catch (err) {
+      if (statusReqIdRef.current !== reqId) return;
+      setErrorMsg(
+        err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ตรวจสอบแอดมินได้'
+      );
+    } finally {
+      if (statusReqIdRef.current === reqId) {
+        setStatusLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -51,28 +78,17 @@ export function AdminAuthModal({
       setUsername(activeSession?.username || '');
       setSource(activeSession?.source || 'claimed');
       setConfigured(true);
+      setStatusLoaded(true);
       return;
     }
 
     setUsername('');
-    setStatusLoading(true);
-    fetchAdminStatus()
-      .then((res) => {
-        setConfigured(res.configured);
-        setSource(res.source);
-        if (!res.configured) {
-          setUsername('admin');
-        }
-      })
-      .catch((err) => {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ตรวจสอบแอดมินได้'
-        );
-      })
-      .finally(() => {
-        setStatusLoading(false);
-      });
-  }, [isOpen, mode, activeSession]);
+    setStatusLoaded(false);
+    void checkStatus();
+    return () => {
+      statusReqIdRef.current += 1;
+    };
+  }, [isOpen, mode, activeSession, checkStatus]);
 
   if (!isOpen) return null;
 
@@ -317,9 +333,19 @@ export function AdminAuthModal({
               )}
 
               {errorMsg && (
-                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
-                  {errorMsg}
-                </p>
+                <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex items-start justify-between gap-2.5">
+                  <span className="leading-relaxed">{errorMsg}</span>
+                  {mode === 'login' && !statusLoaded && (
+                    <button
+                      type="button"
+                      onClick={() => void checkStatus()}
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-rose-200 text-rose-700 font-medium hover:bg-rose-100/70 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>ลองใหม่</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               <div className="pt-2 flex items-center justify-end gap-2.5">

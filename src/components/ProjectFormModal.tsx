@@ -25,6 +25,7 @@ interface ProjectFormModalProps {
   isOpen: boolean;
   editingProject?: ProjectRecord | null;
   defaultSubmitterName?: string;
+  defaultFiscalYear?: string;
   onClose: () => void;
   onSubmit: (draft: ProjectDraft) => Promise<void>;
 }
@@ -33,6 +34,7 @@ export function ProjectFormModal({
   isOpen,
   editingProject,
   defaultSubmitterName = '',
+  defaultFiscalYear = '2570',
   onClose,
   onSubmit,
 }: ProjectFormModalProps) {
@@ -41,12 +43,12 @@ export function ProjectFormModal({
   const [unitSearch, setUnitSearch] = useState('');
   const [planType, setPlanType] = useState<PlanType>('plan1_action');
   const [planDetails, setPlanDetails] = useState<PlanDetails>(() =>
-    createDefaultPlanDetails('plan1_action', '2570')
+    createDefaultPlanDetails('plan1_action', defaultFiscalYear)
   );
   const [submitterName, setSubmitterName] = useState('');
   const [projectName, setProjectName] = useState('');
   const [projectCode, setProjectCode] = useState('');
-  const [fiscalYear, setFiscalYear] = useState('2570');
+  const [fiscalYear, setFiscalYear] = useState(defaultFiscalYear);
   const [budgetAmount, setBudgetAmount] = useState('');
   const [startStep3InProgress, setStartStep3InProgress] = useState(true);
   const [step3Date, setStep3Date] = useState(getTodayIsoDate());
@@ -100,18 +102,18 @@ export function ProjectFormModal({
       setResponsibleUnit('');
       setUnitSearch('');
       setPlanType('plan1_action');
-      setPlanDetails(createDefaultPlanDetails('plan1_action', '2570'));
+      setPlanDetails(createDefaultPlanDetails('plan1_action', defaultFiscalYear));
       setSubmitterName(defaultSubmitterName);
       setProjectName('');
       setProjectCode('');
-      setFiscalYear('2570');
+      setFiscalYear(defaultFiscalYear);
       setBudgetAmount('');
       setStartStep3InProgress(true);
       setStep3Date(getTodayIsoDate());
       setStep3Note('');
     }
     setErrorMessage('');
-  }, [isOpen, editingProject, defaultSubmitterName]);
+  }, [isOpen, editingProject, defaultSubmitterName, defaultFiscalYear]);
 
   const selectedGroupObj = useMemo(
     () => MISSION_GROUPS.find((g) => g.label === missionGroup) ?? null,
