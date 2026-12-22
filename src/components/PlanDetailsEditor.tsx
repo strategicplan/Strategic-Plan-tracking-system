@@ -1210,7 +1210,7 @@ export function PlanDetailsEditor({
                       </div>
                       <div className="sm:col-span-2 space-y-2.5">
                         <label className="block text-[16px] font-medium text-slate-700">
-                          การประเมินผล: วิธีการประเมินผล
+                          วิธีการประเมินผล
                         </label>
                         {(() => {
                           const list = str(item.evalMethod)
@@ -1268,72 +1268,77 @@ export function PlanDetailsEditor({
                           );
                         })()}
                       </div>
-                      <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-                        <div>
-                          <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
-                            คำนำหน้า
-                          </label>
-                          <select
-                            value={str(item.prefix || 'นาย')}
-                            onChange={(e) => updateItem(idx, { prefix: e.target.value })}
-                            className={inputClass}
-                          >
-                            {str(item.prefix) &&
-                              !['นาย', 'นางสาว', 'นาง'].includes(str(item.prefix)) && (
-                                <option value={str(item.prefix)}>{str(item.prefix)}</option>
-                              )}
-                            <option value="นาย">นาย</option>
-                            <option value="นางสาว">นางสาว</option>
-                            <option value="นาง">นาง</option>
-                          </select>
+                      <div className="sm:col-span-2 space-y-2">
+                        <div className="text-[16px] font-medium text-slate-700">
+                          ผู้รับผิดชอบ
                         </div>
-                        <div>
-                          <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
-                            ชื่อ
-                          </label>
-                          <input
-                            type="text"
-                            value={str(item.firstName)}
-                            onChange={(e) => updateItem(idx, { firstName: e.target.value })}
-                            placeholder="ชื่อ"
-                            className={inputClass}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
-                            สกุล
-                          </label>
-                          <input
-                            type="text"
-                            value={str(item.lastName)}
-                            onChange={(e) => updateItem(idx, { lastName: e.target.value })}
-                            placeholder="สกุล"
-                            className={inputClass}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
-                            ตำแหน่ง
-                          </label>
-                          <input
-                            type="text"
-                            value={str(item.position)}
-                            onChange={(e) => updateItem(idx, { position: e.target.value })}
-                            placeholder="ตำแหน่ง"
-                            className={inputClass}
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
-                            ระดับ
-                          </label>
-                          <input
-                            type="text"
-                            value={str(item.level)}
-                            onChange={(e) => updateItem(idx, { level: e.target.value })}
-                            placeholder="ชำนาญการ / ปฏิบัติการ"
-                            className={inputClass}
-                          />
+                        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+                          <div>
+                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+                              คำนำหน้า
+                            </label>
+                            <select
+                              value={str(item.prefix || 'นาย')}
+                              onChange={(e) => updateItem(idx, { prefix: e.target.value })}
+                              className={inputClass}
+                            >
+                              {str(item.prefix) &&
+                                !['นาย', 'นางสาว', 'นาง'].includes(str(item.prefix)) && (
+                                  <option value={str(item.prefix)}>{str(item.prefix)}</option>
+                                )}
+                              <option value="นาย">นาย</option>
+                              <option value="นางสาว">นางสาว</option>
+                              <option value="นาง">นาง</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+                              ชื่อ
+                            </label>
+                            <input
+                              type="text"
+                              value={str(item.firstName)}
+                              onChange={(e) => updateItem(idx, { firstName: e.target.value })}
+                              placeholder="ชื่อ"
+                              className={inputClass}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+                              สกุล
+                            </label>
+                            <input
+                              type="text"
+                              value={str(item.lastName)}
+                              onChange={(e) => updateItem(idx, { lastName: e.target.value })}
+                              placeholder="สกุล"
+                              className={inputClass}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+                              ตำแหน่ง
+                            </label>
+                            <input
+                              type="text"
+                              value={str(item.position)}
+                              onChange={(e) => updateItem(idx, { position: e.target.value })}
+                              placeholder="ตำแหน่ง"
+                              className={inputClass}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[15px] font-medium text-slate-600 mb-1.5">
+                              ระดับ
+                            </label>
+                            <input
+                              type="text"
+                              value={str(item.level)}
+                              onChange={(e) => updateItem(idx, { level: e.target.value })}
+                              placeholder="ชำนาญการ / ปฏิบัติการ"
+                              className={inputClass}
+                            />
+                          </div>
                         </div>
                       </div>
 
