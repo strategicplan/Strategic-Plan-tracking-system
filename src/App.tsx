@@ -451,6 +451,49 @@ export default function App() {
     });
   };
 
+  const handleUpdatePreviewItemResponsible = async (
+    projectId: string,
+    itemIndex: number,
+    patch: {
+      prefix?: string;
+      firstName?: string;
+      lastName?: string;
+      position?: string;
+      level?: string;
+    }
+  ) => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target || !canEditPreviewProject(target)) return;
+
+    const baseDetails =
+      target.planDetails && Array.isArray(target.planDetails.items)
+        ? target.planDetails
+        : createDefaultPlanDetails(target.planType, target.fiscalYear || '2568');
+
+    const nextItems = [...baseDetails.items];
+    while (nextItems.length <= itemIndex) {
+      nextItems.push(
+        createDefaultPlanItem(
+          target.planType,
+          baseDetails.header.budgetYear || target.fiscalYear || '2568'
+        )
+      );
+    }
+    nextItems[itemIndex] = {
+      ...nextItems[itemIndex],
+      ...(patch.prefix !== undefined ? { prefix: patch.prefix } : {}),
+      ...(patch.firstName !== undefined ? { firstName: patch.firstName } : {}),
+      ...(patch.lastName !== undefined ? { lastName: patch.lastName } : {}),
+      ...(patch.position !== undefined ? { position: patch.position } : {}),
+      ...(patch.level !== undefined ? { level: patch.level } : {}),
+    };
+
+    await updateProjectPlanDetails(projectId, {
+      ...baseDetails,
+      items: nextItems,
+    });
+  };
+
   const handleUpdatePreviewHeaderStrategy = async (
     projectId: string,
     nextStrategy: string
@@ -1198,6 +1241,9 @@ export default function App() {
         }}
         onUpdateItemBudget={(projectId, itemIndex, patch) => {
           void handleUpdatePreviewItemBudget(projectId, itemIndex, patch);
+        }}
+        onUpdateItemResponsible={(projectId, itemIndex, patch) => {
+          void handleUpdatePreviewItemResponsible(projectId, itemIndex, patch);
         }}
         onUpdateHeaderStrategy={(projectId, nextStrategy) => {
           void handleUpdatePreviewHeaderStrategy(projectId, nextStrategy);

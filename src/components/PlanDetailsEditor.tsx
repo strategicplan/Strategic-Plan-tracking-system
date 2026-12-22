@@ -109,9 +109,11 @@ function PlanDurationField({
 
   useEffect(() => {
     const trimmed = value.trim();
-    if (/^\d{1,2}\/\d{4}$/.test(trimmed)) {
+    const hasFullThaiMonth = THAI_FULL_MONTHS.some((m) => trimmed.includes(m));
+    const hasLeadingDay = /^\d{1,2}\s+/.test(trimmed);
+    if (/^\d{1,2}[\/\s]+\d{4}$/.test(trimmed) || (hasFullThaiMonth && !hasLeadingDay)) {
       setMode('my');
-    } else if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(trimmed)) {
+    } else if (/^\d{1,2}[\/\s]+\d{1,2}[\/\s]+\d{4}$/.test(trimmed) || (hasFullThaiMonth && hasLeadingDay)) {
       setMode('dmy');
       const parsed = parseThaiSlashDateToIso(trimmed);
       if (parsed) setLastFullIsoDate(parsed);
@@ -146,18 +148,17 @@ function PlanDurationField({
         onChange(formatThaiMonthYear(ym));
       }
     } else {
-      const myMatch = trimmed.match(/^(\d{1,2})\/(\d{4})$/);
-      if (myMatch) {
-        const ym = parseThaiMonthYearToIso(trimmed);
-        if (ym && lastFullIsoDate && lastFullIsoDate.startsWith(ym)) {
-          const [, , dd] = lastFullIsoDate.split('-');
-          const mm = myMatch[1].padStart(2, '0');
-          const yyyy = myMatch[2];
-          onChange(`${dd}/${mm}/${yyyy}`);
-        } else {
-          const mm = myMatch[1].padStart(2, '0');
-          const yyyy = myMatch[2];
-          onChange(`01/${mm}/${yyyy}`);
+      const ym = parseThaiMonthYearToIso(trimmed);
+      if (ym) {
+        const [yy, mm] = ym.split('-');
+        const beYear = Number(yy) + 543;
+        const monthName = THAI_FULL_MONTHS[Number(mm) - 1];
+        if (monthName) {
+          const day =
+            lastFullIsoDate && lastFullIsoDate.startsWith(ym)
+              ? Number(lastFullIsoDate.split('-')[2])
+              : 1;
+          onChange(`${day} ${monthName} ${beYear}`);
         }
       }
     }
@@ -177,19 +178,20 @@ function PlanDurationField({
     const mm = String(viewMonth + 1).padStart(2, '0');
     const beYear = viewYear + 543;
     const isoStr = `${String(viewYear).padStart(4, '0')}-${mm}-${dd}`;
+    const monthName = THAI_FULL_MONTHS[viewMonth];
     setLastFullIsoDate(isoStr);
     if (mode === 'my') {
-      onChange(`${mm}/${beYear}`);
+      onChange(`${monthName} ${beYear}`);
     } else {
-      onChange(`${dd}/${mm}/${beYear}`);
+      onChange(`${day} ${monthName} ${beYear}`);
     }
     setIsCalendarOpen(false);
   };
 
   const handleSelectMonth = (monthIndex: number) => {
-    const mm = String(monthIndex + 1).padStart(2, '0');
     const beYear = viewYear + 543;
-    onChange(`${mm}/${beYear}`);
+    const monthName = THAI_FULL_MONTHS[monthIndex];
+    onChange(`${monthName} ${beYear}`);
     setIsCalendarOpen(false);
   };
 
@@ -463,8 +465,7 @@ function PlanDurationField({
                 <button
                   type="button"
                   onClick={() => {
-                    const mm = String(now.getMonth() + 1).padStart(2, '0');
-                    onChange(`${mm}/${now.getFullYear() + 543}`);
+                    onChange(`${THAI_FULL_MONTHS[now.getMonth()]} ${now.getFullYear() + 543}`);
                     setIsCalendarOpen(false);
                   }}
                   className="text-blue-700 hover:text-blue-900 font-medium"
@@ -720,6 +721,19 @@ export function PlanDetailsEditor({
                       </option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-[16px] font-medium text-slate-700 mb-1">
+                    แผนงาน
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={300}
+                    value={details.header.planTitle}
+                    onChange={(e) => updateHeader({ planTitle: e.target.value })}
+                    placeholder="เช่น แผนงานพัฒนาและเสริมสร้างความรู้ด้านการเงินบุคลากร"
+                    className={inputClass}
+                  />
                 </div>
                 <div>
                   <label className="block text-[16px] font-medium text-slate-700 mb-1">

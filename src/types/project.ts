@@ -305,6 +305,28 @@ export function formatThaiDate(isoDate: string): string {
   return `${day} ${monthLabel} ${beYear}`;
 }
 
+const THAI_FULL_MONTHS = [
+  'มกราคม',
+  'กุมภาพันธ์',
+  'มีนาคม',
+  'เมษายน',
+  'พฤษภาคม',
+  'มิถุนายน',
+  'กรกฎาคม',
+  'สิงหาคม',
+  'กันยายน',
+  'ตุลาคม',
+  'พฤศจิกายน',
+  'ธันวาคม',
+] as const;
+
+function parseThaiMonthToken(token: string): number {
+  const num = Number(token);
+  if (Number.isFinite(num) && num >= 1 && num <= 12) return num;
+  const idx = THAI_FULL_MONTHS.findIndex((m) => m === token.trim());
+  return idx >= 0 ? idx + 1 : 0;
+}
+
 export function formatThaiSlashDate(isoDate: string): string {
   if (!isoDate) return '';
   const parts = isoDate.split('-');
@@ -316,9 +338,36 @@ export function formatThaiSlashDate(isoDate: string): string {
     return isoDate;
   }
   const beYear = year < 2400 ? year + 543 : year;
-  const dd = String(day).padStart(2, '0');
-  const mm = String(month).padStart(2, '0');
-  return `${dd}/${mm}/${beYear}`;
+  const monthName = THAI_FULL_MONTHS[month - 1];
+  if (!monthName) return isoDate;
+  return `${day} ${monthName} ${beYear}`;
+}
+
+export function formatThaiDurationDisplay(value: string): string {
+  if (!value) return '';
+  const trimmed = value.trim();
+  const fullMatch = trimmed.match(/^(\d{1,2})[\/\s]+(\d{1,2})[\/\s]+(\d{4})$/);
+  if (fullMatch) {
+    const day = Number(fullMatch[1]);
+    const month = Number(fullMatch[2]);
+    const year = Number(fullMatch[3]);
+    const beYear = Number.isFinite(year) && year < 2400 ? year + 543 : year;
+    const monthName = THAI_FULL_MONTHS[month - 1];
+    if (monthName && Number.isFinite(day) && day >= 1 && day <= 31) {
+      return `${day} ${monthName} ${beYear}`;
+    }
+  }
+  const myMatch = trimmed.match(/^(\d{1,2})[\/\s]+(\d{4})$/);
+  if (myMatch) {
+    const month = Number(myMatch[1]);
+    const year = Number(myMatch[2]);
+    const beYear = Number.isFinite(year) && year < 2400 ? year + 543 : year;
+    const monthName = THAI_FULL_MONTHS[month - 1];
+    if (monthName) {
+      return `${monthName} ${beYear}`;
+    }
+  }
+  return trimmed;
 }
 
 export function parseThaiSlashDateToIso(value: string): string {
@@ -327,7 +376,18 @@ export function parseThaiSlashDateToIso(value: string): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
     return trimmed;
   }
-  const match = trimmed.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  const monthPattern = THAI_FULL_MONTHS.join('|');
+  const thaiNameMatch = trimmed.match(new RegExp(`(\\d{1,2})\\s+(${monthPattern})\\s+(\\d{4})`));
+  if (thaiNameMatch) {
+    const day = Number(thaiNameMatch[1]);
+    const month = parseThaiMonthToken(thaiNameMatch[2]);
+    let year = Number(thaiNameMatch[3]);
+    if (Number.isFinite(day) && month >= 1 && month <= 12 && Number.isFinite(year)) {
+      if (year >= 2400) year -= 543;
+      return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  const match = trimmed.match(/(\d{1,2})[\/\s]+(\d{1,2})[\/\s]+(\d{4})/);
   if (!match) return '';
   const day = Number(match[1]);
   const month = Number(match[2]);
@@ -354,8 +414,8 @@ export function formatThaiMonthYear(monthValue: string): string {
     return monthValue;
   }
   const beYear = year < 2400 ? year + 543 : year;
-  const mm = String(month).padStart(2, '0');
-  return `${mm}/${beYear}`;
+  const monthName = THAI_FULL_MONTHS[month - 1];
+  return monthName ? `${monthName} ${beYear}` : monthValue;
 }
 
 export function parseThaiMonthYearToIso(value: string): string {
@@ -364,7 +424,17 @@ export function parseThaiMonthYearToIso(value: string): string {
   if (/^\d{4}-\d{2}$/.test(trimmed)) {
     return trimmed;
   }
-  const fullMatch = trimmed.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  const monthPattern = THAI_FULL_MONTHS.join('|');
+  const thaiNameMatch = trimmed.match(new RegExp(`(${monthPattern})\\s+(\\d{4})`));
+  if (thaiNameMatch) {
+    const month = parseThaiMonthToken(thaiNameMatch[1]);
+    let year = Number(thaiNameMatch[2]);
+    if (month >= 1 && month <= 12 && Number.isFinite(year)) {
+      if (year >= 2400) year -= 543;
+      return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+    }
+  }
+  const fullMatch = trimmed.match(/(\d{1,2})[\/\s]+(\d{1,2})[\/\s]+(\d{4})/);
   if (fullMatch) {
     const month = Number(fullMatch[2]);
     let year = Number(fullMatch[3]);
@@ -373,7 +443,7 @@ export function parseThaiMonthYearToIso(value: string): string {
       return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
     }
   }
-  const monthYearMatch = trimmed.match(/(\d{1,2})\/(\d{4})/);
+  const monthYearMatch = trimmed.match(/(\d{1,2})[\/\s]+(\d{4})/);
   if (!monthYearMatch) return '';
   const month = Number(monthYearMatch[1]);
   let year = Number(monthYearMatch[2]);

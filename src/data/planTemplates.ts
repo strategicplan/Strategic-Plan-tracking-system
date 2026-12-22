@@ -247,6 +247,7 @@ export function createDefaultPlanItem(planType: PlanType, budgetYear = '2568'): 
         objectives: '',
         targetArea: '',
         targetGroup: '',
+        targetCount: '',
         duration: '',
         budgetAmount: 0,
         budgetSource: '',
@@ -255,6 +256,11 @@ export function createDefaultPlanItem(planType: PlanType, budgetYear = '2568'): 
         outcomes: '',
         kpi: '',
         evalMethod: '',
+        prefix: 'นาย',
+        firstName: '',
+        lastName: '',
+        position: '',
+        level: '',
         responsiblePerson: '',
       };
     case 'plan2_office_equip':

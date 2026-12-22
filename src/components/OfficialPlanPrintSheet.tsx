@@ -10,15 +10,27 @@ import {
   type PlanDetails,
   type PlanItemMap,
 } from '../data/planTemplates';
-import { BudgetDetailMultiSelect } from './BudgetDetailMultiSelect';
+import {
+  BudgetDetailMultiSelect,
+  calculateBudgetDetailTotal,
+} from './BudgetDetailMultiSelect';
 import {
   formatCurrencyTHB,
+  formatThaiDurationDisplay,
   formatThaiMonthYear,
   formatThaiSlashDate,
   parseThaiMonthYearToIso,
   parseThaiSlashDateToIso,
   type ProjectRecord,
 } from '../types/project';
+
+export interface ResponsiblePersonPatch {
+  prefix?: string;
+  firstName?: string;
+  lastName?: string;
+  position?: string;
+  level?: string;
+}
 
 interface OfficialPlanPrintSheetProps {
   project: ProjectRecord;
@@ -28,6 +40,7 @@ interface OfficialPlanPrintSheetProps {
     itemIndex: number,
     patch: { budgetSource?: string; budgetDetail?: string }
   ) => void;
+  onUpdateItemResponsible?: (itemIndex: number, patch: ResponsiblePersonPatch) => void;
   onUpdateHeaderStrategy?: (nextStrategy: string) => void;
   onUpdateHeaderGoal?: (nextGoal: string) => void;
 }
@@ -42,11 +55,52 @@ function numVal(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function getEffectiveDetails(project: ProjectRecord): PlanDetails {
-  if (project.planDetails && Array.isArray(project.planDetails.items)) {
-    return project.planDetails;
+function formatResponsiblePerson(item: PlanItemMap, fallbackName = ''): string {
+  const prefix = strVal(item.prefix).trim();
+  const firstName = strVal(item.firstName).trim();
+  const lastName = strVal(item.lastName).trim();
+  const position = strVal(item.position).trim();
+  const level = strVal(item.level).trim();
+
+  const legacy = strVal(item.responsiblePerson).trim();
+  const nameFromFields =
+    firstName || lastName
+      ? `${prefix}${firstName}${lastName ? ` ${lastName}` : ''}`.trim()
+      : '';
+  const fullName = nameFromFields || legacy || fallbackName.trim();
+  const posLevel = [position, level].filter(Boolean).join(' ').trim();
+
+  if (fullName || posLevel) {
+    if (fullName && posLevel) {
+      return `${fullName}\n${posLevel}`;
+    }
+    return fullName || posLevel;
   }
-  return createDefaultPlanDetails(project.planType, project.fiscalYear || '2568');
+  return '';
+}
+
+function formatTargetGroup(item: PlanItemMap): string {
+  const group = strVal(item.targetGroup).trim();
+  const count = strVal(item.targetCount).trim();
+  if (group) {
+    const cleaned = group.replace(/^-\s*/, '').trim();
+    if (count && !cleaned.includes('จำนวน')) {
+      return `${cleaned} - จำนวน ${count}`;
+    }
+    return cleaned;
+  }
+  return count ? `จำนวน ${count}` : '';
+}
+
+function getEffectiveDetails(project: ProjectRecord): PlanDetails {
+  const defaultDetails = createDefaultPlanDetails(project.planType, project.fiscalYear || '2568');
+  if (project.planDetails && Array.isArray(project.planDetails.items)) {
+    return {
+      header: { ...defaultDetails.header, ...project.planDetails.header },
+      items: project.planDetails.items,
+    };
+  }
+  return defaultDetails;
 }
 
 export function OfficialPlanPrintSheet({
@@ -54,6 +108,7 @@ export function OfficialPlanPrintSheet({
   isLast = true,
   onUpdateItemDuration,
   onUpdateItemBudget,
+  onUpdateItemResponsible,
   onUpdateHeaderStrategy,
   onUpdateHeaderGoal,
 }: OfficialPlanPrintSheetProps) {
@@ -71,6 +126,7 @@ export function OfficialPlanPrintSheet({
           details={details}
           onUpdateItemDuration={onUpdateItemDuration}
           onUpdateItemBudget={onUpdateItemBudget}
+          onUpdateItemResponsible={onUpdateItemResponsible}
           onUpdateHeaderStrategy={onUpdateHeaderStrategy}
           onUpdateHeaderGoal={onUpdateHeaderGoal}
         />
@@ -97,7 +153,10 @@ type DurationFormatMode = 'dmy' | 'my';
 
 function detectDurationMode(value: string): DurationFormatMode {
   const trimmed = value.trim();
-  if (/^\d{1,2}\/\d{4}$/.test(trimmed)) {
+  if (parseThaiSlashDateToIso(trimmed)) {
+    return 'dmy';
+  }
+  if (parseThaiMonthYearToIso(trimmed)) {
     return 'my';
   }
   return 'dmy';
@@ -113,6 +172,7 @@ function Plan1DurationCell({
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState<DurationFormatMode>(() => detectDurationMode(value));
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const displayValue = formatThaiDurationDisplay(value);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -138,7 +198,7 @@ function Plan1DurationCell({
     setMode(nextMode);
     if (nextMode === 'my') {
       const isoMonth = parseThaiMonthYearToIso(value);
-      if (isoMonth && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(value.trim())) {
+      if (isoMonth && parseThaiSlashDateToIso(value)) {
         onChange(formatThaiMonthYear(isoMonth));
       }
     }
@@ -146,8 +206,8 @@ function Plan1DurationCell({
 
   return (
     <>
-      <div className="hidden print:block">
-        {value || 'วันที่.../เดือน/\nพ.ศ.'}
+      <div className="hidden print:block break-words leading-tight">
+        {displayValue || 'วว เดือน ปี พ.ศ.'}
       </div>
       <div ref={containerRef} className="relative print:hidden">
         <button
@@ -157,8 +217,8 @@ function Plan1DurationCell({
           aria-haspopup="dialog"
           className="w-full flex items-center justify-between gap-1 px-1.5 py-1 text-left bg-white border border-slate-300 rounded hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
         >
-          <span className={`truncate ${value ? 'text-black font-medium' : 'text-slate-500'}`}>
-            {value || 'เลือกวันที่/เดือน/ปี'}
+          <span className={`break-words leading-tight ${displayValue ? 'text-black font-medium' : 'text-slate-500'}`}>
+            {displayValue || 'วว เดือน ปี พ.ศ.'}
           </span>
           <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
         </button>
@@ -180,7 +240,7 @@ function Plan1DurationCell({
                     : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                1. วัน/เดือน/ปี พ.ศ.
+                1. วว เดือน ปี พ.ศ.
               </button>
               <button
                 type="button"
@@ -191,13 +251,13 @@ function Plan1DurationCell({
                     : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                2. เดือน/ปี พ.ศ.
+                2. เดือน ปี พ.ศ.
               </button>
             </div>
 
             <div>
               <label className="block text-slate-600 mb-1">
-                {mode === 'dmy' ? 'เลือก วัน/เดือน/ปี พ.ศ.' : 'เลือก เดือน/ปี พ.ศ.'}
+                {mode === 'dmy' ? 'เลือก วว เดือน ปี พ.ศ.' : 'เลือก เดือน ปี พ.ศ.'}
               </label>
               {mode === 'dmy' ? (
                 <input
@@ -254,11 +314,323 @@ function Plan1DurationCell({
   );
 }
 
+function formatPlan1BudgetAmount(amount: number): string {
+  return amount.toLocaleString('th-TH', {
+    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function Plan1BudgetCell({
+  budgetSource,
+  budgetDetail,
+  budgetAmount,
+  onUpdateItemBudget,
+}: {
+  budgetSource: string;
+  budgetDetail: string;
+  budgetAmount: number;
+  onUpdateItemBudget?: (patch: { budgetSource?: string; budgetDetail?: string }) => void;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+
+  const effectiveAmount =
+    budgetAmount > 0 ? budgetAmount : calculateBudgetDetailTotal(budgetDetail);
+  const hasBudget = effectiveAmount > 0 || Boolean(budgetSource) || Boolean(budgetDetail);
+  const hasCustomBudgetSource =
+    Boolean(budgetSource) &&
+    !BUDGET_SOURCE_OPTIONS.includes(budgetSource as (typeof BUDGET_SOURCE_OPTIONS)[number]);
+
+  const formattedLines = hasBudget ? (
+    <div>
+      <div>งบประมาณจาก{budgetSource || '...........'}</div>
+      <div>รายละเอียดดังนี้{!budgetDetail ? ' ...........' : ''}</div>
+      {budgetDetail && <div className="whitespace-pre-line">{budgetDetail}</div>}
+      {effectiveAmount > 0 && <div>รวม {formatPlan1BudgetAmount(effectiveAmount)} บาท</div>}
+    </div>
+  ) : (
+    <div className="whitespace-pre-line">
+      {'งบประมาณจาก...........\nรายละเอียดดังนี้\n1.\n2.\n3.'}
+    </div>
+  );
+
+  if (!onUpdateItemBudget) {
+    return formattedLines;
+  }
+
+  return (
+    <div className="group relative">
+      <div className="hidden print:block">{formattedLines}</div>
+      {!isEditing ? (
+        <div
+          className="print:hidden cursor-pointer rounded hover:bg-slate-50/80 transition-colors"
+          onClick={() => setIsEditing(true)}
+          title="คลิกเพื่อแก้ไขรายละเอียดงบประมาณ"
+        >
+          {formattedLines}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsEditing(true);
+            }}
+            className="mt-1 inline-block font-sans text-[11px] font-medium text-blue-700 opacity-0 group-hover:opacity-100 focus:opacity-100 underline transition-opacity"
+          >
+            แก้ไขงบประมาณ
+          </button>
+        </div>
+      ) : (
+        <div className="print:hidden space-y-2">
+          <div>
+            <label className="block font-semibold text-black mb-0.5">งบประมาณจาก</label>
+            <select
+              aria-label="งบประมาณจาก"
+              value={budgetSource}
+              onChange={(e) => onUpdateItemBudget({ budgetSource: e.target.value })}
+              className="w-full font-sans text-xs text-slate-900 bg-white border border-slate-300 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+            >
+              <option value="">-- เลือกแหล่งงบประมาณ --</option>
+              {hasCustomBudgetSource && <option value={budgetSource}>{budgetSource}</option>}
+              {BUDGET_SOURCE_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-black mb-0.5">รายละเอียดดังนี้</label>
+            <BudgetDetailMultiSelect
+              value={budgetDetail}
+              onChange={(nextDetail) => onUpdateItemBudget({ budgetDetail: nextDetail })}
+              selectClassName="w-full font-sans text-xs text-slate-900 bg-white border border-slate-300 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+              compact
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            {effectiveAmount > 0 ? (
+              <div>รวม {formatPlan1BudgetAmount(effectiveAmount)} บาท</div>
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              onClick={() => setIsEditing(false)}
+              className="font-sans text-[11px] font-medium text-blue-700 hover:text-blue-900 px-2 py-0.5 bg-blue-50 border border-blue-200 rounded"
+            >
+              เสร็จสิ้น
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const PREFIX_OPTIONS = ['นาย', 'นางสาว', 'นาง'] as const;
+
+function Plan1ResponsibleCell({
+  item,
+  fallbackName,
+  onUpdateItemResponsible,
+}: {
+  item: PlanItemMap;
+  fallbackName: string;
+  onUpdateItemResponsible?: (patch: ResponsiblePersonPatch) => void;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState({
+    prefix: 'นาย',
+    firstName: '',
+    lastName: '',
+    position: '',
+    level: '',
+  });
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const prefix = strVal(item.prefix);
+  const hasCustomPrefix =
+    Boolean(draft.prefix) &&
+    !PREFIX_OPTIONS.includes(draft.prefix as (typeof PREFIX_OPTIONS)[number]);
+
+  const formatted = formatResponsiblePerson(item, fallbackName);
+
+  const openEditor = () => {
+    setDraft({
+      prefix: prefix || 'นาย',
+      firstName: strVal(item.firstName),
+      lastName: strVal(item.lastName),
+      position: strVal(item.position),
+      level: strVal(item.level),
+    });
+    setIsEditing(true);
+  };
+
+  const handleSave = () => {
+    onUpdateItemResponsible?.({
+      prefix: draft.prefix.trim(),
+      firstName: draft.firstName.trim(),
+      lastName: draft.lastName.trim(),
+      position: draft.position.trim(),
+      level: draft.level.trim(),
+    });
+    setIsEditing(false);
+  };
+
+  useEffect(() => {
+    if (!isEditing) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsEditing(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsEditing(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isEditing]);
+
+  if (!onUpdateItemResponsible) {
+    return <div className="whitespace-pre-line break-words">{formatted || 'ชื่อ.../ตำแหน่ง...'}</div>;
+  }
+
+  const inputClass =
+    'w-full font-sans text-xs text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600';
+
+  return (
+    <div ref={containerRef} className="group relative">
+      <div className="hidden print:block whitespace-pre-line break-words">
+        {formatted || 'ชื่อ.../ตำแหน่ง...'}
+      </div>
+      <div
+        className="print:hidden cursor-pointer rounded hover:bg-slate-50/80 transition-colors"
+        onClick={openEditor}
+        title="คลิกเพื่อแก้ไขชื่อผู้รับผิดชอบ ตำแหน่ง และระดับ"
+      >
+        <div className="whitespace-pre-line break-words">
+          {formatted || 'ชื่อ.../ตำแหน่ง...'}
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isEditing) {
+              setIsEditing(false);
+            } else {
+              openEditor();
+            }
+          }}
+          className="mt-1 inline-block font-sans text-[11px] font-medium text-blue-700 opacity-0 group-hover:opacity-100 focus:opacity-100 underline transition-opacity"
+        >
+          แก้ไขผู้รับผิดชอบ
+        </button>
+      </div>
+
+      {isEditing && (
+        <div
+          role="dialog"
+          aria-label="แก้ไขข้อมูลผู้รับผิดชอบ"
+          onClick={(e) => e.stopPropagation()}
+          className="print:hidden absolute right-0 top-full mt-1 z-50 w-64 bg-white border border-slate-300 rounded-lg shadow-lg p-3 font-sans text-xs text-slate-900 text-left space-y-2"
+        >
+          <div className="font-semibold text-slate-800">ข้อมูลผู้รับผิดชอบ</div>
+          <div>
+            <label className="block text-slate-600 mb-0.5">คำนำหน้า</label>
+            <select
+              aria-label="คำนำหน้า"
+              value={draft.prefix}
+              onChange={(e) => setDraft((prev) => ({ ...prev, prefix: e.target.value }))}
+              className={`${inputClass} cursor-pointer`}
+            >
+              {hasCustomPrefix && <option value={draft.prefix}>{draft.prefix}</option>}
+              {PREFIX_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-0.5">ชื่อ</label>
+            <input
+              type="text"
+              aria-label="ชื่อผู้รับผิดชอบ"
+              placeholder="กรอกชื่อ"
+              value={draft.firstName}
+              onChange={(e) => setDraft((prev) => ({ ...prev, firstName: e.target.value }))}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-0.5">นามสกุล</label>
+            <input
+              type="text"
+              aria-label="นามสกุลผู้รับผิดชอบ"
+              placeholder="กรอกนามสกุล"
+              value={draft.lastName}
+              onChange={(e) => setDraft((prev) => ({ ...prev, lastName: e.target.value }))}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-0.5">ตำแหน่ง</label>
+            <input
+              type="text"
+              aria-label="ตำแหน่ง"
+              placeholder="เช่น นักวิชาการสาธารณสุข"
+              value={draft.position}
+              onChange={(e) => setDraft((prev) => ({ ...prev, position: e.target.value }))}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="block text-slate-600 mb-0.5">ระดับ</label>
+            <input
+              type="text"
+              aria-label="ระดับ"
+              placeholder="เช่น ชำนาญการ"
+              value={draft.level}
+              onChange={(e) => setDraft((prev) => ({ ...prev, level: e.target.value }))}
+              className={inputClass}
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setIsEditing(false)}
+              className="font-sans text-[11px] font-medium text-slate-600 hover:text-slate-900 px-2 py-1"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="font-sans text-[11px] font-medium text-white bg-blue-700 hover:bg-blue-800 px-2.5 py-1 rounded"
+            >
+              บันทึก
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Plan1Sheet({
   project,
   details,
   onUpdateItemDuration,
   onUpdateItemBudget,
+  onUpdateItemResponsible,
   onUpdateHeaderStrategy,
   onUpdateHeaderGoal,
 }: {
@@ -269,13 +641,26 @@ function Plan1Sheet({
     itemIndex: number,
     patch: { budgetSource?: string; budgetDetail?: string }
   ) => void;
+  onUpdateItemResponsible?: (itemIndex: number, patch: ResponsiblePersonPatch) => void;
   onUpdateHeaderStrategy?: (nextStrategy: string) => void;
   onUpdateHeaderGoal?: (nextGoal: string) => void;
 }) {
   const unitLabel = project.responsibleUnit || '............................';
   const yearLabel = details.header.budgetYear || project.fiscalYear || '2568-2569 (15 เดือน)';
   const items = details.items.length > 0 ? details.items : [{} as PlanItemMap];
-  const rowCount = Math.max(items.length, 3);
+  const rowCount = items.length;
+  const isTailEmpty = (predicate: (it: PlanItemMap) => boolean): boolean =>
+    rowCount > 1 && items.slice(1).every((it) => !predicate(it));
+  const mergeRationale = isTailEmpty((it) => Boolean(strVal(it.rationale).trim()));
+  const mergeObjectives = isTailEmpty((it) => Boolean(strVal(it.objectives).trim()));
+  const mergeTargetArea = isTailEmpty((it) => Boolean(strVal(it.targetArea).trim()));
+  const mergeOutputs = isTailEmpty(
+    (it) => Boolean(strVal(it.outputs).trim()) || Boolean(strVal(it.outcomes).trim())
+  );
+  const mergeEval = isTailEmpty(
+    (it) => Boolean(strVal(it.kpi).trim()) || Boolean(strVal(it.evalMethod).trim())
+  );
+  const mergeResponsible = isTailEmpty((it) => Boolean(formatResponsiblePerson(it)));
   const currentStrategy = details.header.strategy;
   const hasCustomStrategy =
     Boolean(currentStrategy) &&
@@ -307,7 +692,7 @@ function Plan1Sheet({
           </tr>
         </thead>
         <tbody>
-          <tr>
+          <tr className="bg-[#DDEBF7]">
             <td className="border border-black px-1.5 py-1 font-bold">ยุทธศาสตร์</td>
             <td colSpan={9} className="border border-black px-2 py-1">
               {onUpdateHeaderStrategy ? (
@@ -335,7 +720,7 @@ function Plan1Sheet({
               )}
             </td>
           </tr>
-          <tr>
+          <tr className="bg-[#FCE4D6]">
             <td className="border border-black px-1.5 py-1 font-bold">เป้าประสงค์</td>
             <td colSpan={9} className="border border-black px-2 py-1">
               {onUpdateHeaderGoal ? (
@@ -363,7 +748,7 @@ function Plan1Sheet({
               )}
             </td>
           </tr>
-          <tr>
+          <tr className="bg-[#F2DCDB]">
             <td className="border border-black px-1.5 py-1 font-bold">แผนงาน</td>
             <td colSpan={9} className="border border-black px-2 py-1">
               {details.header.planTitle}
@@ -381,41 +766,6 @@ function Plan1Sheet({
             const budgetSource = strVal(item.budgetSource);
             const budgetDetail = strVal(item.budgetDetail);
             const budgetAmount = numVal(item.budgetAmount);
-            const hasBudget = budgetAmount > 0 || Boolean(budgetSource) || Boolean(budgetDetail);
-            const hasCustomBudgetSource =
-              Boolean(budgetSource) &&
-              !BUDGET_SOURCE_OPTIONS.includes(
-                budgetSource as (typeof BUDGET_SOURCE_OPTIONS)[number]
-              );
-            const hasCustomBudgetDetail =
-              Boolean(budgetDetail) &&
-              !BUDGET_DETAIL_OPTIONS.includes(
-                budgetDetail as (typeof BUDGET_DETAIL_OPTIONS)[number]
-              );
-
-            const budgetPrintBlock = hasBudget ? (
-              <>
-                <div>งบประมาณจาก {budgetSource || '...........'}</div>
-                <div className="whitespace-pre-line">
-                  {budgetDetail ? (
-                    <>
-                      <div>รายละเอียดดังนี้</div>
-                      <div className="pl-1">{budgetDetail}</div>
-                    </>
-                  ) : (
-                    'รายละเอียดดังนี้ ...........'
-                  )}
-                </div>
-                {budgetAmount > 0 && (
-                  <div className="mt-1 font-mono tabular-nums font-semibold">
-                    จำนวน {formatCurrencyTHB(budgetAmount)} บาท
-                  </div>
-                )}
-              </>
-            ) : (
-              'งบประมาณจาก...........\nรายละเอียดดังนี้\n1.\n2.\n3.'
-            );
-
             return (
               <tr key={idx} className="align-top">
                 <td className="border border-black p-1.5">
@@ -424,17 +774,32 @@ function Plan1Sheet({
                     <div className="mt-1 whitespace-pre-line">{strVal(item.activityName)}</div>
                   )}
                 </td>
+                {(!mergeRationale || idx === 0) && (
+                  <td
+                    rowSpan={mergeRationale ? rowCount : undefined}
+                    className="border border-black p-1.5 whitespace-pre-line"
+                  >
+                    {strVal(item.rationale)}
+                  </td>
+                )}
+                {(!mergeObjectives || idx === 0) && (
+                  <td
+                    rowSpan={mergeObjectives ? rowCount : undefined}
+                    className="border border-black p-1.5 whitespace-pre-line"
+                  >
+                    {strVal(item.objectives) || '1.\n2.\n3.'}
+                  </td>
+                )}
+                {(!mergeTargetArea || idx === 0) && (
+                  <td
+                    rowSpan={mergeTargetArea ? rowCount : undefined}
+                    className="border border-black p-1.5 whitespace-pre-line"
+                  >
+                    {strVal(item.targetArea)}
+                  </td>
+                )}
                 <td className="border border-black p-1.5 whitespace-pre-line">
-                  {strVal(item.rationale)}
-                </td>
-                <td className="border border-black p-1.5 whitespace-pre-line">
-                  {strVal(item.objectives) || '1.\n2.\n3.'}
-                </td>
-                <td className="border border-black p-1.5 whitespace-pre-line">
-                  {strVal(item.targetArea)}
-                </td>
-                <td className="border border-black p-1.5 whitespace-pre-line">
-                  {strVal(item.targetGroup)}
+                  {formatTargetGroup(item)}
                 </td>
                 <td className="border border-black p-1.5 whitespace-pre-line">
                   {onUpdateItemDuration ? (
@@ -443,83 +808,72 @@ function Plan1Sheet({
                       onChange={(nextDuration) => onUpdateItemDuration(idx, nextDuration)}
                     />
                   ) : (
-                    strVal(item.duration) || 'วันที่.../เดือน/\nพ.ศ.'
+                    formatThaiDurationDisplay(strVal(item.duration)) || 'วว เดือน ปี พ.ศ.'
                   )}
                 </td>
-                <td className="border border-black p-1.5 whitespace-pre-line">
-                  {onUpdateItemBudget ? (
-                    <>
-                      <div className="hidden print:block">{budgetPrintBlock}</div>
-                      <div className="print:hidden space-y-2">
-                        <div>
-                          <label className="block font-semibold text-black mb-0.5">
-                            งบประมาณจาก
-                          </label>
-                          <select
-                            aria-label="งบประมาณจาก"
-                            value={budgetSource}
-                            onChange={(e) =>
-                              onUpdateItemBudget(idx, { budgetSource: e.target.value })
-                            }
-                            className="w-full font-sans text-xs text-slate-900 bg-white border border-slate-300 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
-                          >
-                            <option value="">-- เลือกแหล่งงบประมาณ --</option>
-                            {hasCustomBudgetSource && (
-                              <option value={budgetSource}>{budgetSource}</option>
-                            )}
-                            {BUDGET_SOURCE_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block font-semibold text-black mb-0.5">
-                            รายละเอียดดังนี้
-                          </label>
-                          <BudgetDetailMultiSelect
-                            value={budgetDetail}
-                            onChange={(nextDetail) =>
-                              onUpdateItemBudget(idx, { budgetDetail: nextDetail })
-                            }
-                            selectClassName="w-full font-sans text-xs text-slate-900 bg-white border border-slate-300 rounded px-1.5 py-1 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
-                            compact
-                          />
-                        </div>
-
-                        {budgetAmount > 0 && (
-                          <div className="font-mono tabular-nums font-semibold pt-0.5">
-                            จำนวน {formatCurrencyTHB(budgetAmount)} บาท
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  ) : (
-                    budgetPrintBlock
-                  )}
+                <td className="border border-black p-1.5">
+                  <Plan1BudgetCell
+                    budgetSource={budgetSource}
+                    budgetDetail={budgetDetail}
+                    budgetAmount={budgetAmount}
+                    onUpdateItemBudget={
+                      onUpdateItemBudget
+                        ? (patch) => onUpdateItemBudget(idx, patch)
+                        : undefined
+                    }
+                  />
                 </td>
-                <td className="border border-black p-1.5 whitespace-pre-line">
-                  <div className="underline">ผลผลิต</div>
-                  <div>{strVal(item.outputs) || '1.\n2.'}</div>
-                  <div className="underline mt-1">ผลลัพธ์</div>
-                  <div>{strVal(item.outcomes) || '1.\n2.'}</div>
-                </td>
-                <td className="border border-black p-1.5 whitespace-pre-line">
-                  <div>KPI ตัวชี้วัด</div>
-                  <div>{strVal(item.kpi) || '1.\n2.'}</div>
-                  <div className="mt-1">วิธีการประเมินผล</div>
-                  <div>{strVal(item.evalMethod) || '1.\n2.'}</div>
-                </td>
-                <td className="border border-black p-1.5 whitespace-pre-line">
-                  {strVal(item.responsiblePerson) || 'ชื่อ.../ตำแหน่ง...'}
-                </td>
+                {(!mergeOutputs || idx === 0) && (
+                  <td
+                    rowSpan={mergeOutputs ? rowCount : undefined}
+                    className="border border-black p-1.5 whitespace-pre-line"
+                  >
+                    <div className="underline">ผลผลิต</div>
+                    <div>{strVal(item.outputs) || '1.\n2.'}</div>
+                    <div className="underline mt-1">ผลลัพธ์</div>
+                    <div>{strVal(item.outcomes) || '1.\n2.'}</div>
+                  </td>
+                )}
+                {(!mergeEval || idx === 0) && (
+                  <td
+                    rowSpan={mergeEval ? rowCount : undefined}
+                    className="border border-black p-1.5 whitespace-pre-line"
+                  >
+                    <div>KPI ตัวชี้วัด</div>
+                    <div>{strVal(item.kpi) || '1.\n2.'}</div>
+                    <div className="mt-1">วิธีการประเมินผล</div>
+                    <div>{strVal(item.evalMethod) || '1.\n2.'}</div>
+                  </td>
+                )}
+                {(!mergeResponsible || idx === 0) && (
+                  <td
+                    rowSpan={mergeResponsible ? rowCount : undefined}
+                    className="border border-black p-1.5 text-center"
+                  >
+                    <Plan1ResponsibleCell
+                      item={item}
+                      fallbackName={mergeResponsible || idx === 0 ? project.submitterName : ''}
+                      onUpdateItemResponsible={
+                        onUpdateItemResponsible
+                          ? (patch) => onUpdateItemResponsible(idx, patch)
+                          : undefined
+                      }
+                    />
+                  </td>
+                )}
               </tr>
             );
           })}
         </tbody>
       </table>
+
+      <div className="text-red-600 font-bold pt-1">
+        * ถ้ามีมากกว่า 1 แผนงาน/โครงการ ให้เพิ่ม ชีทงาน แยกออกมา
+      </div>
+      <div className="grid grid-cols-10 border border-black bg-[#9BC2E6] font-bold">
+        <div className="col-span-4 px-2 py-0.5 border-r border-black">**ยุทธศาสตร์</div>
+        <div className="col-span-6 px-2 py-0.5">***เป้าประสงค์</div>
+      </div>
     </div>
   );
 }

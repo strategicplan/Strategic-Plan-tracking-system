@@ -6,7 +6,7 @@ import {
   type PlanDetails,
   type PlanItemMap,
 } from '../data/planTemplates';
-import type { ProjectRecord } from '../types/project';
+import { formatThaiDurationDisplay, type ProjectRecord } from '../types/project';
 
 const THAI_FONT_NAME = 'AngsanaUPC';
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
@@ -100,12 +100,61 @@ function applyBorderToRange(
   }
 }
 
+export function formatResponsiblePerson(item: PlanItemMap, fallbackName = ''): string {
+  const prefix = strVal(item.prefix).trim();
+  const firstName = strVal(item.firstName).trim();
+  const lastName = strVal(item.lastName).trim();
+  const position = strVal(item.position).trim();
+  const level = strVal(item.level).trim();
+
+  const legacy = strVal(item.responsiblePerson).trim();
+  const nameFromFields =
+    firstName || lastName
+      ? `${prefix}${firstName}${lastName ? ` ${lastName}` : ''}`.trim()
+      : '';
+  const fullName = nameFromFields || legacy || fallbackName.trim();
+  const posLevel = [position, level].filter(Boolean).join(' ').trim();
+
+  if (fullName || posLevel) {
+    if (fullName && posLevel) {
+      return `${fullName}\n${posLevel}`;
+    }
+    return fullName || posLevel;
+  }
+  return '';
+}
+
+export function formatTargetGroup(item: PlanItemMap): string {
+  const group = strVal(item.targetGroup).trim();
+  const count = strVal(item.targetCount).trim();
+  if (group) {
+    const cleaned = group.replace(/^-\s*/, '').trim();
+    if (count && !cleaned.includes('จำนวน')) {
+      return `${cleaned} - จำนวน ${count}`;
+    }
+    return cleaned;
+  }
+  return count ? `จำนวน ${count}` : '';
+}
+
+function estimateWrappedLines(text: string, colWidth: number): number {
+  const charsPerLine = Math.max(8, Math.floor(colWidth * 1.15));
+  return text.split(/\r?\n/).reduce((total, line) => {
+    const len = line.trim().length;
+    return total + Math.max(1, Math.ceil(len / charsPerLine));
+  }, 0);
+}
+
 function getEffectiveDetails(project: ProjectRecord): PlanDetails {
+  const defaultDetails = createDefaultPlanDetails(project.planType, project.fiscalYear || '2568');
   const details = project.planDetails;
   if (details && Array.isArray(details.items)) {
-    return details;
+    return {
+      header: { ...defaultDetails.header, ...details.header },
+      items: details.items,
+    };
   }
-  return createDefaultPlanDetails(project.planType, project.fiscalYear || '2568');
+  return defaultDetails;
 }
 
 function buildPlan1Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details: PlanDetails) {
@@ -152,14 +201,15 @@ function buildPlan1Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details:
     applyCellStyle(cell, { bold: true, size: 16, align: 'center', border: THIN_BORDER });
   });
 
-  const metaRows: Array<{ label: string; value: string; highlightYellow?: boolean }> = [
-    { label: 'ยุทธศาสตร์', value: details.header.strategy },
-    { label: 'เป้าประสงค์', value: details.header.goal },
-    { label: 'แผนงาน', value: details.header.planTitle },
+  const metaRows: Array<{ label: string; value: string; fillArgb: string; boldValue?: boolean }> = [
+    { label: 'ยุทธศาสตร์', value: details.header.strategy, fillArgb: 'FFDDEBF7' },
+    { label: 'เป้าประสงค์', value: details.header.goal, fillArgb: 'FFFCE4D6' },
+    { label: 'แผนงาน', value: details.header.planTitle, fillArgb: 'FFF2DCDB' },
     {
       label: 'โครงการ',
       value: details.header.projectTitle || project.projectName,
-      highlightYellow: true,
+      fillArgb: 'FFFFFF00',
+      boldValue: true,
     },
   ];
 
@@ -171,45 +221,68 @@ function buildPlan1Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details:
     applyCellStyle(labelCell, {
       bold: true,
       size: 16,
-      fillArgb: meta.highlightYellow ? 'FFFFFF00' : undefined,
+      fillArgb: meta.fillArgb,
       border: THIN_BORDER,
     });
     ws.mergeCells(r, 2, r, 10);
     const valCell = ws.getCell(r, 2);
     valCell.value = meta.value;
     applyCellStyle(valCell, {
-      bold: meta.highlightYellow,
+      bold: Boolean(meta.boldValue),
       size: 16,
-      fillArgb: meta.highlightYellow ? 'FFFFFF00' : undefined,
+      fillArgb: meta.fillArgb,
       border: THIN_BORDER,
     });
     applyBorderToRange(ws, r, 1, r, 10);
   });
 
   const items = details.items.length > 0 ? details.items : [{} as PlanItemMap];
-  const rowCount = Math.max(items.length, 3);
-  let currentRow = 7;
+  const rowCount = items.length;
+  const currentRow = 7;
 
-  for (let i = 0; i < rowCount; i++) {
-    const item = items[i] ?? {};
-    const r = currentRow + i;
-    ws.getRow(r).height = 95;
+  const isTailEmpty = (predicate: (it: PlanItemMap) => boolean): boolean =>
+    rowCount > 1 && items.slice(1).every((it) => !predicate(it));
 
+  const mergeRationale = isTailEmpty((it) => Boolean(strVal(it.rationale).trim()));
+  const mergeObjectives = isTailEmpty((it) => Boolean(strVal(it.objectives).trim()));
+  const mergeTargetArea = isTailEmpty((it) => Boolean(strVal(it.targetArea).trim()));
+  const mergeOutputs = isTailEmpty(
+    (it) => Boolean(strVal(it.outputs).trim()) || Boolean(strVal(it.outcomes).trim())
+  );
+  const mergeEval = isTailEmpty(
+    (it) => Boolean(strVal(it.kpi).trim()) || Boolean(strVal(it.evalMethod).trim())
+  );
+  const mergeResponsible = isTailEmpty((it) => Boolean(formatResponsiblePerson(it)));
+
+  const colWidths = [22, 26, 24, 16, 18, 16, 24, 24, 24, 20];
+  const mergedColFlags = [
+    false,
+    mergeRationale,
+    mergeObjectives,
+    mergeTargetArea,
+    false,
+    false,
+    false,
+    mergeOutputs,
+    mergeEval,
+    mergeResponsible,
+  ];
+
+  const rowValuesMatrix: string[][] = items.map((item, i) => {
     const activityTitle = strVal(item.activityName)
       ? `กิจกรรมที่ ${i + 1}\n${strVal(item.activityName)}`
       : `กิจกรรมที่ ${i + 1}`;
-    const detailStr = strVal(item.budgetDetail);
-    const formattedDetail = detailStr
-      ? detailStr.includes('\n') || detailStr.startsWith('1.')
-        ? `\n${detailStr}`
-        : ` ${detailStr}`
-      : ' ...........';
+    const detailStr = strVal(item.budgetDetail).trim();
+    const formattedDetail = detailStr ? `\n${detailStr}` : ' ...........';
+    const amt = numVal(item.budgetAmount);
+    const amtFormatted = amt.toLocaleString('th-TH', {
+      minimumFractionDigits: amt % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    });
     const budgetText =
-      numVal(item.budgetAmount) > 0 || strVal(item.budgetSource) || strVal(item.budgetDetail)
-        ? `งบประมาณจาก ${strVal(item.budgetSource) || '...........'}\nรายละเอียดดังนี้${formattedDetail}${
-            numVal(item.budgetAmount) > 0
-              ? `\nจำนวน ${numVal(item.budgetAmount).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`
-              : ''
+      amt > 0 || strVal(item.budgetSource) || strVal(item.budgetDetail)
+        ? `งบประมาณจาก${strVal(item.budgetSource) ? strVal(item.budgetSource) : '...........'}\nรายละเอียดดังนี้${formattedDetail}${
+            amt > 0 ? `\nรวม ${amtFormatted} บาท` : ''
           }`
         : 'งบประมาณจาก...........\nรายละเอียดดังนี้\n1.\n2.\n3.';
     const outputOutcomeText =
@@ -221,36 +294,95 @@ function buildPlan1Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details:
         ? `KPI ตัวชี้วัด\n${strVal(item.kpi) || '-'}\n\nวิธีการประเมินผล\n${strVal(item.evalMethod) || '-'}`
         : 'KPI เช่น ตัวชี้วัด..\n1.\n2.\nวิธีการประเมินผล\n1.\n2.';
 
-    const vals = [
+    return [
       activityTitle,
       strVal(item.rationale),
       strVal(item.objectives) || '1.\n2.\n3.',
       strVal(item.targetArea),
-      strVal(item.targetGroup),
-      strVal(item.duration) || 'วันที่.../เดือน/\nพ.ศ.',
+      formatTargetGroup(item),
+      formatThaiDurationDisplay(strVal(item.duration)) || 'วว เดือน ปี พ.ศ.',
       budgetText,
       outputOutcomeText,
       evalText,
-      strVal(item.responsiblePerson) || 'ชื่อ.../ตำแหน่ง...',
+      formatResponsiblePerson(item, i === 0 ? project.submitterName : '') || 'ชื่อ.../ตำแหน่ง...',
     ];
+  });
 
-    vals.forEach((v, cIdx) => {
+  // Compute balanced row heights accounting for vertically merged columns
+  const rowHeights = rowValuesMatrix.map((vals) => {
+    const maxSingleColLines = vals.reduce((max, v, cIdx) => {
+      if (mergedColFlags[cIdx]) return max;
+      return Math.max(max, estimateWrappedLines(v, colWidths[cIdx]));
+    }, 1);
+    return Math.max(85, Math.min(409, maxSingleColLines * 20 + 16));
+  });
+
+  const maxMergedHeight = rowValuesMatrix[0].reduce((maxH, v, cIdx) => {
+    if (!mergedColFlags[cIdx]) return maxH;
+    const h = estimateWrappedLines(v, colWidths[cIdx]) * 20 + 16;
+    return Math.max(maxH, h);
+  }, 0);
+
+  const currentTotalHeight = rowHeights.reduce((sum, h) => sum + h, 0);
+  if (maxMergedHeight > currentTotalHeight) {
+    const extraPerRow = Math.ceil((maxMergedHeight - currentTotalHeight) / rowCount);
+    for (let i = 0; i < rowCount; i++) {
+      rowHeights[i] = Math.min(409, rowHeights[i] + extraPerRow);
+    }
+  }
+
+  for (let i = 0; i < rowCount; i++) {
+    const r = currentRow + i;
+    ws.getRow(r).height = rowHeights[i];
+
+    rowValuesMatrix[i].forEach((v, cIdx) => {
+      if (mergedColFlags[cIdx] && i > 0) {
+        return;
+      }
       const cell = ws.getCell(r, cIdx + 1);
       cell.value = v;
       applyCellStyle(cell, {
         bold: cIdx === 0,
         size: 16,
         vertical: 'top',
+        align: cIdx === 9 ? 'center' : 'left',
         border: THIN_BORDER,
       });
+    });
+  }
+
+  // Apply vertical merges for shared columns across all activities
+  if (rowCount > 1) {
+    const endRow = currentRow + rowCount - 1;
+    mergedColFlags.forEach((shouldMerge, cIdx) => {
+      if (shouldMerge) {
+        const col = cIdx + 1;
+        ws.mergeCells(currentRow, col, endRow, col);
+        applyBorderToRange(ws, currentRow, col, endRow, col, THIN_BORDER);
+      }
     });
   }
 
   const noteRow = currentRow + rowCount + 1;
   ws.mergeCells(noteRow, 1, noteRow, 10);
   const noteCell = ws.getCell(noteRow, 1);
-  noteCell.value = '* ถ้ามีมากกว่า ๑ แผนงาน/โครงการ ให้เพิ่ม ชีทงาน แยกออกมา';
+  noteCell.value = '* ถ้ามีมากกว่า 1 แผนงาน/โครงการ ให้เพิ่ม ชีทงาน แยกออกมา';
   applyCellStyle(noteCell, { bold: true, size: 16, colorArgb: 'FFDC2626' });
+  ws.getRow(noteRow).height = 24;
+
+  const legendRow = noteRow + 1;
+  ws.getRow(legendRow).height = 24;
+  ws.mergeCells(legendRow, 1, legendRow, 4);
+  const stratLegend = ws.getCell(legendRow, 1);
+  stratLegend.value = '**ยุทธศาสตร์';
+  applyCellStyle(stratLegend, { bold: true, size: 16, fillArgb: 'FF9BC2E6', border: THIN_BORDER });
+  applyBorderToRange(ws, legendRow, 1, legendRow, 4);
+
+  ws.mergeCells(legendRow, 5, legendRow, 10);
+  const goalLegend = ws.getCell(legendRow, 5);
+  goalLegend.value = '***เป้าประสงค์';
+  applyCellStyle(goalLegend, { bold: true, size: 16, fillArgb: 'FF9BC2E6', border: THIN_BORDER });
+  applyBorderToRange(ws, legendRow, 5, legendRow, 10);
 }
 
 function buildPlan2Or3Sheet(ws: ExcelJS.Worksheet, project: ProjectRecord, details: PlanDetails) {
@@ -1036,7 +1168,7 @@ async function downloadWorkbook(workbook: ExcelJS.Workbook, filename: string) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function exportProjectToExcel(project: ProjectRecord): Promise<void> {

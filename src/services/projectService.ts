@@ -66,7 +66,7 @@ function sanitizePlanItem(item: unknown): PlanItemMap {
   const result: PlanItemMap = {};
   for (const [key, val] of Object.entries(item as Record<string, unknown>)) {
     if (typeof val === 'string') {
-      result[key] = val.trim().slice(0, 600);
+      result[key] = val.trim().slice(0, 4000);
     } else if (typeof val === 'number') {
       result[key] = Number.isFinite(val) ? val : 0;
     } else if (typeof val === 'boolean') {
@@ -360,6 +360,8 @@ export async function submitUserStageUpdate(
       missionGroup: sanitized.missionGroup,
       planType: sanitized.planType,
       planDetails: sanitized.planDetails,
+      fiscalYear: sanitized.fiscalYear,
+      budgetAmount: sanitized.budgetAmount,
       step3_projectApproval: step3,
       step9_operationApproval: step9,
       step11_financialSummary: step11,

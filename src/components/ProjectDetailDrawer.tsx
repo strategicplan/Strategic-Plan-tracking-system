@@ -78,6 +78,7 @@ export function ProjectDetailDrawer({
   const [activeTab, setActiveTab] = useState<'workflow' | 'form'>('workflow');
   const [submittedAmountInput, setSubmittedAmountInput] = useState('0');
   const [isSaving, setIsSaving] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
@@ -91,10 +92,16 @@ export function ProjectDetailDrawer({
       return;
     }
     const nextPlanType = project.planType || 'plan1_action';
-    const nextDetails =
-      project.planDetails && project.planDetails.items.length > 0
-        ? project.planDetails
-        : createDefaultPlanDetails(nextPlanType, project.fiscalYear || '2568');
+    const defaultDetails = createDefaultPlanDetails(nextPlanType, project.fiscalYear || '2568');
+    const nextDetails = project.planDetails
+      ? {
+          header: { ...defaultDetails.header, ...project.planDetails.header },
+          items:
+            Array.isArray(project.planDetails.items) && project.planDetails.items.length > 0
+              ? project.planDetails.items
+              : defaultDetails.items,
+        }
+      : defaultDetails;
 
     setDraft({
       projectName: project.projectName,
@@ -320,6 +327,21 @@ export function ProjectDetailDrawer({
     }
   };
 
+  const handleExportExcel = async () => {
+    if (!project || !draft) return;
+    setIsExportingExcel(true);
+    setErrorMsg('');
+    try {
+      await exportProjectToExcel({ ...project, ...draft });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างไฟล์ Excel ได้ กรุณาลองใหม่อีกครั้ง'
+      );
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   const parsedSubmittedAmount = Number(submittedAmountInput || 0);
   const budgetRemaining =
     draft.budgetAmount - (Number.isFinite(parsedSubmittedAmount) ? parsedSubmittedAmount : 0);
@@ -415,11 +437,12 @@ export function ProjectDetailDrawer({
               )}
               <button
                 type="button"
-                onClick={() => void exportProjectToExcel({ ...project, ...draft })}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 transition-colors whitespace-nowrap"
+                disabled={isExportingExcel}
+                onClick={() => void handleExportExcel()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>ส่งออก Excel</span>
+                <span>{isExportingExcel ? 'กำลังส่งออก...' : 'ส่งออก Excel'}</span>
               </button>
               <button
                 type="button"

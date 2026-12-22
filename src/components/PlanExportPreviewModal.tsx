@@ -3,7 +3,7 @@ import { Check, FileSpreadsheet, Printer, X } from 'lucide-react';
 import { getPlanTemplateMeta } from '../data/planTemplates';
 import type { ProjectRecord } from '../types/project';
 import { exportProjectsBatchToExcel, exportProjectToExcel } from '../utils/exportPlanExcel';
-import { OfficialPlanPrintSheet } from './OfficialPlanPrintSheet';
+import { OfficialPlanPrintSheet, type ResponsiblePersonPatch } from './OfficialPlanPrintSheet';
 
 interface PlanExportPreviewModalProps {
   projects: ProjectRecord[] | null;
@@ -13,6 +13,11 @@ interface PlanExportPreviewModalProps {
     projectId: string,
     itemIndex: number,
     patch: { budgetSource?: string; budgetDetail?: string }
+  ) => void;
+  onUpdateItemResponsible?: (
+    projectId: string,
+    itemIndex: number,
+    patch: ResponsiblePersonPatch
   ) => void;
   onUpdateHeaderStrategy?: (projectId: string, nextStrategy: string) => void;
   onUpdateHeaderGoal?: (projectId: string, nextGoal: string) => void;
@@ -25,6 +30,7 @@ export function PlanExportPreviewModal({
   canEditProject,
   onUpdateItemDuration,
   onUpdateItemBudget,
+  onUpdateItemResponsible,
   onUpdateHeaderStrategy,
   onUpdateHeaderGoal,
   onClose,
@@ -139,6 +145,7 @@ export function PlanExportPreviewModal({
                 : Boolean(
                     onUpdateItemDuration ||
                       onUpdateItemBudget ||
+                      onUpdateItemResponsible ||
                       onUpdateHeaderStrategy ||
                       onUpdateHeaderGoal
                   );
@@ -164,6 +171,12 @@ export function PlanExportPreviewModal({
                       editable && onUpdateItemBudget
                         ? (itemIndex, patch) =>
                             onUpdateItemBudget(project.id, itemIndex, patch)
+                        : undefined
+                    }
+                    onUpdateItemResponsible={
+                      editable && onUpdateItemResponsible
+                        ? (itemIndex, patch) =>
+                            onUpdateItemResponsible(project.id, itemIndex, patch)
                         : undefined
                     }
                     onUpdateHeaderStrategy={

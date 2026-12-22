@@ -63,10 +63,17 @@ export function ProjectFormModal({
         editingProject.fiscalYear ||
         editingProject.planDetails?.header?.budgetYear ||
         '2570';
-      const baseDetails =
-        editingProject.planDetails && editingProject.planDetails.items.length > 0
-          ? editingProject.planDetails
-          : createDefaultPlanDetails(nextPlanType, syncedYear);
+      const defaultDetails = createDefaultPlanDetails(nextPlanType, syncedYear);
+      const baseDetails = editingProject.planDetails
+        ? {
+            header: { ...defaultDetails.header, ...editingProject.planDetails.header },
+            items:
+              Array.isArray(editingProject.planDetails.items) &&
+              editingProject.planDetails.items.length > 0
+                ? editingProject.planDetails.items
+                : defaultDetails.items,
+          }
+        : defaultDetails;
       setMissionGroup(inferredGroup);
       setResponsibleUnit(editingProject.responsibleUnit);
       setUnitSearch('');
