@@ -816,6 +816,18 @@ export function PlanDetailsEditor({
                   {/* Plan 1: Action Plan */}
                   {planType === 'plan1_action' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
+                          ชื่อกิจกรรม
+                        </label>
+                        <input
+                          type="text"
+                          value={str(item.activityName)}
+                          onChange={(e) => updateItem(idx, { activityName: e.target.value })}
+                          placeholder={`ระบุชื่อกิจกรรมที่ ${idx + 1}`}
+                          className={inputClass}
+                        />
+                      </div>
                       {idx === 0 ? (
                         <div>
                           <label className="block text-[16px] font-medium text-slate-700 mb-1.5">
@@ -829,44 +841,62 @@ export function PlanDetailsEditor({
                           />
                         </div>
                       ) : null}
-                      <div className={`sm:col-span-2 space-y-2.5`}>
+                      <div className="sm:col-span-2 space-y-2.5">
                         <label className="block text-[16px] font-medium text-slate-700">
                           วัตถุประสงค์
                         </label>
                         {(() => {
-                          const lines = str(item.objectives).split('\n');
-                          const obj1 = lines[0] ? lines[0].replace(/^\d+\.\s?/, '') : '';
-                          const obj2 = lines.length > 1 ? lines.slice(1).join('\n').replace(/^\d+\.\s?/, '') : '';
-                          const updateObj = (val1: string, val2: string) => {
-                            if (!val1.trim() && !val2.trim() && val1 === '' && val2 === '') {
+                          const list = str(item.objectives)
+                            ? str(item.objectives).split('\n').map((l) => l.replace(/^\d+\.\s?/, ''))
+                            : [''];
+                          const updateList = (nextList: string[]) => {
+                            if (nextList.length <= 1 && !nextList[0]?.trim()) {
                               updateItem(idx, { objectives: '' });
                               return;
                             }
-                            const combined = val2 !== '' ? `1. ${val1}\n2. ${val2}` : `1. ${val1}`;
+                            const combined = nextList
+                              .map((v, i) => `${i + 1}. ${v.replace(/^\d+\.\s?/, '')}`)
+                              .join('\n');
                             updateItem(idx, { objectives: combined });
                           };
                           return (
                             <div className="space-y-2">
-                              <div className="flex items-center gap-1">
-                                <span className="text-[16px] font-medium text-slate-600 shrink-0">1.</span>
-                                <input
-                                  type="text"
-                                  value={obj1}
-                                  onChange={(e) => updateObj(e.target.value, obj2)}
-                                  placeholder="วัตถุประสงค์ข้อที่ 1"
-                                  className={inputClass}
-                                />
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <span className="text-[16px] font-medium text-slate-600 shrink-0">2.</span>
-                                <input
-                                  type="text"
-                                  value={obj2}
-                                  onChange={(e) => updateObj(obj1, e.target.value)}
-                                  placeholder="วัตถุประสงค์ข้อที่ 2"
-                                  className={inputClass}
-                                />
-                              </div>
+                              {list.map((val, lIdx) => (
+                                <div key={lIdx} className="flex items-center gap-1">
+                                  <span className="text-[16px] font-medium text-slate-600 shrink-0">{lIdx + 1}.</span>
+                                  <input
+                                    type="text"
+                                    value={val}
+                                    onChange={(e) => {
+                                      const next = [...list];
+                                      next[lIdx] = e.target.value;
+                                      updateList(next);
+                                    }}
+                                    placeholder={`วัตถุประสงค์ข้อที่ ${lIdx + 1}`}
+                                    className={inputClass}
+                                  />
+                                  {list.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = list.filter((_, i) => i !== lIdx);
+                                        updateList(next);
+                                      }}
+                                      className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded border border-rose-200 text-sm font-medium shrink-0"
+                                    >
+                                      ลบ
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => updateList([...list, ''])}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>เพิ่มข้อวัตถุประสงค์</span>
+                              </button>
                             </div>
                           );
                         })()}
