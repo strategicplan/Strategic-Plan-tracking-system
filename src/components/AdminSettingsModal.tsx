@@ -93,21 +93,23 @@ export function AdminSettingsModal({
   const [successMsg, setSuccessMsg] = useState('');
 
   const loadAccounts = useCallback(async () => {
+    if (!activeSession) return;
     setLoadingAccounts(true);
     try {
-      const res = await fetchAdminAccounts();
+      const res = await fetchAdminAccounts(activeSession.source);
       setAccountsData(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ไม่สามารถโหลดรายชื่อแอดมินได้');
     } finally {
       setLoadingAccounts(false);
     }
-  }, []);
+  }, [activeSession]);
 
   const loadSystemSettings = useCallback(async () => {
+    if (!activeSession) return;
     setLoadingSettings(true);
     try {
-      const res = await fetchAdminSettings();
+      const res = await fetchAdminSettings(activeSession.source);
       setOrgName(res.organizationName);
       setDefaultFiscalYear(res.defaultFiscalYear);
       setPlanHeaderPeriodText(res.planHeaderPeriodText);
@@ -117,7 +119,7 @@ export function AdminSettingsModal({
     } finally {
       setLoadingSettings(false);
     }
-  }, []);
+  }, [activeSession]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -140,6 +142,7 @@ export function AdminSettingsModal({
   if (!isOpen || !activeSession) return null;
 
   const isEnvPrimary = activeSession.source === 'env';
+  const isGoogleAdmin = activeSession.source === 'google';
 
   const switchTab = (tab: SettingsTab) => {
     setActiveTab(tab);
@@ -214,6 +217,34 @@ export function AdminSettingsModal({
     setErrorMsg('');
     setSuccessMsg('');
 
+    if (isGoogleAdmin) {
+      const email = newAdminUsername.trim().toLowerCase();
+      if (!email.includes('@')) {
+        setErrorMsg('กรุณากรอกอีเมล Google ที่ถูกต้อง');
+        return;
+      }
+      setAddingAdmin(true);
+      try {
+        await createAdminAccount(
+          {
+            username: email,
+            displayName: newAdminDisplayName.trim(),
+            password: '',
+          },
+          activeSession.source
+        );
+        setNewAdminUsername('');
+        setNewAdminDisplayName('');
+        setSuccessMsg('เพิ่มอีเมลแอดมินใหม่เรียบร้อยแล้ว');
+        await loadAccounts();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'เพิ่มบัญชีแอดมินไม่สำเร็จ');
+      } finally {
+        setAddingAdmin(false);
+      }
+      return;
+    }
+
     if (newAdminUsername.trim().length < 3) {
       setErrorMsg('ชื่อผู้ใช้ต้องมีอย่างน้อย 3 ตัวอักษร');
       return;
@@ -225,11 +256,14 @@ export function AdminSettingsModal({
 
     setAddingAdmin(true);
     try {
-      await createAdminAccount({
-        username: newAdminUsername.trim(),
-        displayName: newAdminDisplayName.trim(),
-        password: newAdminPassword,
-      });
+      await createAdminAccount(
+        {
+          username: newAdminUsername.trim(),
+          displayName: newAdminDisplayName.trim(),
+          password: newAdminPassword,
+        },
+        activeSession.source
+      );
       setNewAdminUsername('');
       setNewAdminDisplayName('');
       setNewAdminPassword('');
@@ -247,7 +281,7 @@ export function AdminSettingsModal({
     setSuccessMsg('');
     setDeletingUser(username);
     try {
-      await deleteAdminAccount(username);
+      await deleteAdminAccount(username, activeSession.source);
       setConfirmDeleteUser(null);
       setSuccessMsg(`ลบบัญชีแอดมิน "${username}" เรียบร้อยแล้ว`);
       await loadAccounts();
@@ -274,12 +308,15 @@ export function AdminSettingsModal({
 
     setSavingSettings(true);
     try {
-      const updated = await updateAdminSettings({
-        organizationName: orgName.trim(),
-        defaultFiscalYear: defaultFiscalYear.trim(),
-        planHeaderPeriodText: planHeaderPeriodText.trim(),
-        contactNote: contactNote.trim(),
-      });
+      const updated = await updateAdminSettings(
+        {
+          organizationName: orgName.trim(),
+          defaultFiscalYear: defaultFiscalYear.trim(),
+          planHeaderPeriodText: planHeaderPeriodText.trim(),
+          contactNote: contactNote.trim(),
+        },
+        activeSession.source
+      );
       onSettingsUpdated(updated);
       setOrgName(updated.organizationName);
       setDefaultFiscalYear(updated.defaultFiscalYear);
@@ -394,14 +431,18 @@ export function AdminSettingsModal({
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-800 font-medium">
                     {activeSession.source === 'env'
                       ? 'แอดมินหลัก (Secrets)'
-                      : activeSession.source === 'claimed'
-                        ? 'แอดมินหลัก (เซิร์ฟเวอร์)'
-                        : 'แอดมินเพิ่มเติม'}
+                      : activeSession.source === 'google'
+                        ? 'แอดมิน (Google Auth)'
+                        : activeSession.source === 'claimed'
+                          ? 'แอดมินหลัก (เซิร์ฟเวอร์)'
+                          : 'แอดมินเพิ่มเติม'}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
-                    <div className="text-slate-500">ชื่อผู้ใช้ (User)</div>
+                    <div className="text-slate-500">
+                      {isGoogleAdmin ? 'อีเมลบัญชี Google' : 'ชื่อผู้ใช้ (User)'}
+                    </div>
                     <div className="mt-0.5 font-mono font-semibold text-slate-900">
                       {activeSession.username}
                     </div>
@@ -412,29 +453,33 @@ export function AdminSettingsModal({
                       {formatThaiDateTime(activeSession.expiresAt)}
                     </div>
                   </div>
-                  <div>
-                    <div className="text-slate-500">เซสชันแอดมินที่เปิดใช้งาน</div>
-                    <div className="mt-0.5 font-medium text-slate-900">
-                      {accountsData ? `${accountsData.activeSessionCount} รายการ` : '-'}
+                  {!isGoogleAdmin && (
+                    <div>
+                      <div className="text-slate-500">เซสชันแอดมินที่เปิดใช้งาน</div>
+                      <div className="mt-0.5 font-medium text-slate-900">
+                        {accountsData ? `${accountsData.activeSessionCount} รายการ` : '-'}
+                      </div>
                     </div>
+                  )}
+                </div>
+                {!isGoogleAdmin && (
+                  <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-slate-500">
+                      หากเคยเข้าสู่ระบบไว้บนอุปกรณ์อื่น สามารถสั่งออกจากเซสชันอื่นทั้งหมดได้ทันที
+                    </p>
+                    <button
+                      type="button"
+                      disabled={revokingSessions}
+                      onClick={() => void handleRevokeOtherSessions()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>
+                        {revokingSessions ? 'กำลังดำเนินการ...' : 'ออกจากเซสชันอื่นทั้งหมด'}
+                      </span>
+                    </button>
                   </div>
-                </div>
-                <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] text-slate-500">
-                    หากเคยเข้าสู่ระบบไว้บนอุปกรณ์อื่น สามารถสั่งออกจากเซสชันอื่นทั้งหมดได้ทันที
-                  </p>
-                  <button
-                    type="button"
-                    disabled={revokingSessions}
-                    onClick={() => void handleRevokeOtherSessions()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>
-                      {revokingSessions ? 'กำลังดำเนินการ...' : 'ออกจากเซสชันอื่นทั้งหมด'}
-                    </span>
-                  </button>
-                </div>
+                )}
               </div>
 
               {/* Password change section */}
@@ -444,7 +489,13 @@ export function AdminSettingsModal({
                   <span>เปลี่ยนชื่อผู้ใช้และรหัสผ่าน</span>
                 </div>
 
-                {isEnvPrimary ? (
+                {isGoogleAdmin ? (
+                  <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+                    คุณกำลังเข้าสู่ระบบด้วยบัญชี Google (ยืนยันตัวตนผ่านระบบของ Google โดยตรง)
+                    หากต้องการเพิ่มสิทธิ์ให้อีเมลอื่นเข้าใช้ระบบแอดมินได้ สามารถเพิ่มได้ที่แท็บ{' '}
+                    <strong>รายชื่อแอดมิน</strong>
+                  </div>
+                ) : isEnvPrimary ? (
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
                     บัญชีแอดมินหลักถูกกำหนดผ่านค่า Secrets ของระบบ (
                     <span className="font-mono">ADMIN_USERNAME</span> /{' '}
@@ -576,7 +627,9 @@ export function AdminSettingsModal({
                           <div className="text-[11px] text-slate-500 mt-0.5">
                             {accountsData.primary.source === 'env'
                               ? 'กำหนดผ่าน Secrets ของระบบ'
-                              : 'ตั้งค่าไว้บนเซิร์ฟเวอร์'}
+                              : accountsData.primary.source === 'google'
+                                ? 'ผู้ดูแลระบบหลัก (Google Auth)'
+                                : 'ตั้งค่าไว้บนเซิร์ฟเวอร์'}
                           </div>
                         </div>
                       </li>
@@ -584,8 +637,10 @@ export function AdminSettingsModal({
 
                     {accountsData?.accounts.map((acc) => {
                       const isSelf =
-                        activeSession.source === 'extra' &&
-                        activeSession.username === acc.username;
+                        (activeSession.source === 'extra' &&
+                          activeSession.username === acc.username) ||
+                        (isGoogleAdmin &&
+                          activeSession.username.toLowerCase() === acc.username.toLowerCase());
                       const isConfirming = confirmDeleteUser === acc.username;
                       return (
                         <li
@@ -663,19 +718,24 @@ export function AdminSettingsModal({
               >
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                   <UserPlus className="w-3.5 h-3.5 text-violet-600" />
-                  <span>เพิ่มบัญชีแอดมินใหม่</span>
+                  <span>
+                    {isGoogleAdmin
+                      ? 'เพิ่มอีเมลบัญชี Google ที่มีสิทธิ์แอดมิน'
+                      : 'เพิ่มบัญชีแอดมินใหม่'}
+                  </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      ชื่อผู้ใช้ (User) <span className="text-rose-600">*</span>
+                      {isGoogleAdmin ? 'อีเมล Google (Email)' : 'ชื่อผู้ใช้ (User)'}{' '}
+                      <span className="text-rose-600">*</span>
                     </label>
                     <input
-                      type="text"
+                      type={isGoogleAdmin ? 'email' : 'text'}
                       required
                       value={newAdminUsername}
                       onChange={(e) => setNewAdminUsername(e.target.value)}
-                      placeholder="เช่น plan_admin"
+                      placeholder={isGoogleAdmin ? 'เช่น staff@gmail.com' : 'เช่น plan_admin'}
                       className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500 font-mono"
                     />
                   </div>
@@ -692,37 +752,39 @@ export function AdminSettingsModal({
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    รหัสผ่าน <span className="text-rose-600">*</span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showNewAdminPass ? 'text' : 'password'}
-                      required
-                      autoComplete="new-password"
-                      value={newAdminPassword}
-                      onChange={(e) => setNewAdminPassword(e.target.value)}
-                      placeholder="อย่างน้อย 6 ตัวอักษร"
-                      className="w-full pl-3 pr-9 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewAdminPass((p) => !p)}
-                      aria-label={showNewAdminPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                    >
-                      {showNewAdminPass ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
+                {!isGoogleAdmin && (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      รหัสผ่าน <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showNewAdminPass ? 'text' : 'password'}
+                        required
+                        autoComplete="new-password"
+                        value={newAdminPassword}
+                        onChange={(e) => setNewAdminPassword(e.target.value)}
+                        placeholder="อย่างน้อย 6 ตัวอักษร"
+                        className="w-full pl-3 pr-9 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewAdminPass((p) => !p)}
+                        aria-label={showNewAdminPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      >
+                        {showNewAdminPass ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      รหัสผ่านจะถูกเข้ารหัสอย่างปลอดภัยบนเซิร์ฟเวอร์ก่อนจัดเก็บ
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    รหัสผ่านจะถูกเข้ารหัสอย่างปลอดภัยบนเซิร์ฟเวอร์ก่อนจัดเก็บ
-                  </p>
-                </div>
+                )}
                 <div className="flex justify-end">
                   <button
                     type="submit"
@@ -730,7 +792,13 @@ export function AdminSettingsModal({
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 rounded-lg hover:bg-violet-700 disabled:opacity-50 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>{addingAdmin ? 'กำลังเพิ่ม...' : 'เพิ่มบัญชีแอดมิน'}</span>
+                    <span>
+                      {addingAdmin
+                        ? 'กำลังเพิ่ม...'
+                        : isGoogleAdmin
+                          ? 'เพิ่มสิทธิ์อีเมลแอดมิน'
+                          : 'เพิ่มบัญชีแอดมิน'}
+                    </span>
                   </button>
                 </div>
               </form>

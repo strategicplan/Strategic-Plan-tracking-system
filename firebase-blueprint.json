@@ -195,6 +195,75 @@
         }
       },
       "required": ["role"]
+    },
+    "AdminEmail": {
+      "title": "AdminEmail",
+      "description": "Authorized Google email administrator record.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Lowercase Google email address."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional display name for the administrator."
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Email or UID of the admin who added this record."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when added or updated."
+        }
+      },
+      "required": ["email", "displayName", "addedBy", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Public system configuration editable by verified admins.",
+      "type": "object",
+      "properties": {
+        "organizationName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Organization / hospital name."
+        },
+        "defaultFiscalYear": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}$",
+          "description": "Default 4-digit Thai fiscal year."
+        },
+        "planHeaderPeriodText": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Header period text for Plan 1 print/preview sheets."
+        },
+        "contactNote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional contact info shown on the portal landing view."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "organizationName",
+        "defaultFiscalYear",
+        "planHeaderPeriodText",
+        "contactNote",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -209,6 +278,18 @@
         "$ref": "#/entities/AdminMarker"
       },
       "description": "Protected admin role lookup documents."
+    },
+    "/admin_emails/{emailId}": {
+      "schema": {
+        "$ref": "#/entities/AdminEmail"
+      },
+      "description": "Google email allowlist documents managed by verified admins."
+    },
+    "/app_settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/AppSettings"
+      },
+      "description": "System-wide configuration documents (e.g., public)."
     }
   }
 }

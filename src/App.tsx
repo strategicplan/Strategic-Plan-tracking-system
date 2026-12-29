@@ -46,6 +46,7 @@ import {
 } from './data/planTemplates';
 import {
   auth,
+  checkIsAdminUser,
   signOutUser,
   testFirestoreConnection,
 } from './lib/firebase';
@@ -179,15 +180,33 @@ export default function App() {
       });
 
     const unsub = onAuthStateChanged(auth, (nextUser) => {
-      if (nextUser) {
-        // Clear any leftover Google Auth session since User & Admin portals do not use Google sign-in
-        void signOutUser().catch(() => {});
-      }
-      if (!active) return;
-      setUser(null);
-      setDataLoading(false);
-      firebaseChecked = true;
-      maybeMarkReady();
+      void (async () => {
+        if (nextUser) {
+          const isAdmin = await checkIsAdminUser(nextUser);
+          if (!active) return;
+          if (isAdmin) {
+            setUser(nextUser);
+            setAdminSession({
+              token: '',
+              username: nextUser.email || nextUser.displayName || 'admin',
+              source: 'google',
+              expiresAt: Date.now() + 8 * 60 * 60 * 1000,
+            });
+            setPortalRole('admin');
+            setIsGuestPortalActive(true);
+            setDataLoading(false);
+            firebaseChecked = true;
+            maybeMarkReady();
+            return;
+          }
+          void signOutUser().catch(() => {});
+        }
+        if (!active) return;
+        setUser(null);
+        setDataLoading(false);
+        firebaseChecked = true;
+        maybeMarkReady();
+      })();
     });
     return () => {
       active = false;

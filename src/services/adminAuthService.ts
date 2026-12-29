@@ -1,8 +1,32 @@
-export type AdminCredentialSource = 'env' | 'claimed' | 'extra' | 'unconfigured';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  type Timestamp,
+} from 'firebase/firestore';
+import {
+  auth,
+  BOOTSTRAP_ADMIN_EMAIL,
+  checkIsAdminUser,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutUser,
+} from '../lib/firebase';
+
+export type AdminCredentialSource = 'env' | 'claimed' | 'extra' | 'google' | 'unconfigured';
 
 export interface AdminStatusResponse {
   configured: boolean;
   source: AdminCredentialSource;
+  backendAvailable: boolean;
   authenticated: boolean;
   username: string | null;
   expiresAt?: number | null;
@@ -11,7 +35,7 @@ export interface AdminStatusResponse {
 export interface AdminSession {
   token: string;
   username: string;
-  source: 'env' | 'claimed' | 'extra';
+  source: 'env' | 'claimed' | 'extra' | 'google';
   expiresAt: number;
 }
 
@@ -23,7 +47,7 @@ export interface AdminAccountSummary {
 }
 
 export interface AdminAccountsResponse {
-  primary: { username: string; source: 'env' | 'claimed' } | null;
+  primary: { username: string; source: 'env' | 'claimed' | 'google' } | null;
   accounts: AdminAccountSummary[];
   activeSessionCount: number;
 }
@@ -35,6 +59,15 @@ export interface SystemSettings {
   contactNote: string;
   updatedAt?: string;
 }
+
+const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
+  organizationName: 'โรงพยาบาลสมเด็จพระเจ้าตากสินมหาราช',
+  defaultFiscalYear: '2570',
+  planHeaderPeriodText: 'ประจำปีงบประมาณ พ.ศ. 2570-2571 (15 เดือน)',
+  contactNote: '',
+};
+
+const EMAIL_PATTERN = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
 
 // Keep any fallback Bearer token strictly in JS memory; primary persistence across reloads uses HttpOnly cookie.
 let inMemoryAdminSession: AdminSession | null = null;
@@ -78,6 +111,26 @@ async function readJsonSafe<T>(res: Response): Promise<T | null> {
   }
 }
 
+function timestampToIso(value: unknown): string {
+  if (value && typeof value === 'object' && 'toDate' in value && typeof (value as Timestamp).toDate === 'function') {
+    return (value as Timestamp).toDate().toISOString();
+  }
+  return typeof value === 'string' ? value : '';
+}
+
+async function getCurrentGoogleAdminSession(): Promise<AdminSession | null> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return null;
+  const isAdmin = await checkIsAdminUser(currentUser);
+  if (!isAdmin) return null;
+  return {
+    token: '',
+    username: currentUser.email || currentUser.displayName || 'admin',
+    source: 'google',
+    expiresAt: Date.now() + 8 * 60 * 60 * 1000,
+  };
+}
+
 export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
   let lastError: Error | null = null;
 
@@ -91,6 +144,24 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
         },
       });
 
+      // Static hosting (e.g., Shared App) returns 404/405 or HTML fallback index.html for /api/*
+      if (res.status === 404 || res.status === 405) {
+        const googleSession = await getCurrentGoogleAdminSession();
+        if (googleSession) {
+          inMemoryAdminSession = googleSession;
+        } else {
+          inMemoryAdminSession = null;
+        }
+        return {
+          configured: true,
+          source: 'google',
+          backendAvailable: false,
+          authenticated: Boolean(googleSession),
+          username: googleSession?.username ?? null,
+          expiresAt: googleSession?.expiresAt ?? null,
+        };
+      }
+
       if (!res.ok) {
         if (TRANSIENT_HTTP_STATUSES.has(res.status) && attempt < STATUS_MAX_RETRIES) {
           await sleep(STATUS_RETRY_DELAY_MS * (attempt + 1));
@@ -100,6 +171,24 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
         throw new Error(
           errPayload?.error || `ไม่สามารถตรวจสอบสถานะระบบแอดมินได้ (รหัส ${res.status})`
         );
+      }
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        const googleSession = await getCurrentGoogleAdminSession();
+        if (googleSession) {
+          inMemoryAdminSession = googleSession;
+        } else {
+          inMemoryAdminSession = null;
+        }
+        return {
+          configured: true,
+          source: 'google',
+          backendAvailable: false,
+          authenticated: Boolean(googleSession),
+          username: googleSession?.username ?? null,
+          expiresAt: googleSession?.expiresAt ?? null,
+        };
       }
 
       const data = await readJsonSafe<AdminStatusResponse>(res);
@@ -116,16 +205,31 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
       }
 
       if (!data.authenticated) {
+        const googleSession = await getCurrentGoogleAdminSession();
+        if (googleSession) {
+          inMemoryAdminSession = googleSession;
+          return {
+            configured: data.configured,
+            source: 'google',
+            backendAvailable: true,
+            authenticated: true,
+            username: googleSession.username,
+            expiresAt: googleSession.expiresAt,
+          };
+        }
         inMemoryAdminSession = null;
       } else if (data.username && data.source !== 'unconfigured') {
         inMemoryAdminSession = {
           token: inMemoryAdminSession?.token ?? '',
           username: data.username,
-          source: data.source,
+          source: data.source === 'google' ? 'google' : data.source,
           expiresAt: data.expiresAt || Date.now() + 8 * 60 * 60 * 1000,
         };
       }
-      return data;
+      return {
+        ...data,
+        backendAvailable: true,
+      };
     } catch (err) {
       const isNetworkError = err instanceof TypeError;
       if (isNetworkError && attempt < STATUS_MAX_RETRIES) {
@@ -144,6 +248,43 @@ export async function fetchAdminStatus(): Promise<AdminStatusResponse> {
   }
 
   throw lastError || new Error('ไม่สามารถตรวจสอบสถานะระบบแอดมินได้');
+}
+
+export async function loginAdminWithGoogle(): Promise<AdminSession> {
+  let email = '';
+  try {
+    const cred = await signInWithGoogle();
+    email = cred.user.email || '';
+    const isAdmin = await checkIsAdminUser(cred.user);
+    if (!isAdmin) {
+      await signOutUser().catch(() => {});
+      throw new Error(
+        `บัญชี Google (${email || 'ไม่ระบุอีเมล'}) ไม่มีสิทธิ์ผู้ดูแลระบบ (Admin) กรุณาเข้าสู่ระบบด้วยอีเมล ${BOOTSTRAP_ADMIN_EMAIL} หรือให้แอดมินหลักเพิ่มสิทธิ์ก่อน`
+      );
+    }
+    const session: AdminSession = {
+      token: '',
+      username: email || cred.user.displayName || 'admin',
+      source: 'google',
+      expiresAt: Date.now() + 8 * 60 * 60 * 1000,
+    };
+    inMemoryAdminSession = session;
+    return session;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('ไม่มีสิทธิ์ผู้ดูแลระบบ')) {
+      throw err;
+    }
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('ยกเลิกการเข้าสู่ระบบด้วย Google');
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error('เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณาอนุญาตป๊อปอัปแล้วลองใหม่');
+    }
+    throw new Error(
+      err instanceof Error ? err.message : 'ไม่สามารถเข้าสู่ระบบแอดมินด้วย Google ได้'
+    );
+  }
 }
 
 export async function setupAdminCredentials(
@@ -199,6 +340,11 @@ export async function loginAdmin(username: string, password: string): Promise<Ad
     });
   } catch {
     throw new Error('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+  }
+  if (res.status === 404 || res.status === 405) {
+    throw new Error(
+      'แอพที่เผยแพร่รองรับการเข้าสู่ระบบแอดมินผ่านบัญชี Google กรุณากดปุ่ม "เข้าสู่ระบบด้วย Google" ด้านล่าง'
+    );
   }
   const data = await readJsonSafe<Partial<AdminSession> & { error?: string }>(res);
   if (!res.ok || !data?.token || !data?.username) {
@@ -261,7 +407,33 @@ export async function changeAdminCredentials(
   return session;
 }
 
-export async function fetchAdminAccounts(): Promise<AdminAccountsResponse> {
+export async function fetchAdminAccounts(
+  sessionSource?: AdminSession['source']
+): Promise<AdminAccountsResponse> {
+  if (sessionSource === 'google') {
+    const path = 'admin_emails';
+    try {
+      const snap = await getDocs(queryLimitAdminEmails());
+      const accounts: AdminAccountSummary[] = snap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        const email = typeof data.email === 'string' ? data.email : docSnap.id;
+        return {
+          username: email,
+          displayName: typeof data.displayName === 'string' ? data.displayName : email,
+          createdAt: timestampToIso(data.updatedAt),
+          updatedAt: timestampToIso(data.updatedAt),
+        };
+      });
+      return {
+        primary: { username: BOOTSTRAP_ADMIN_EMAIL, source: 'google' },
+        accounts,
+        activeSessionCount: 1,
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+  }
+
   const res = await fetch('/api/admin/accounts', {
     cache: 'no-store',
     credentials: 'same-origin',
@@ -276,11 +448,47 @@ export async function fetchAdminAccounts(): Promise<AdminAccountsResponse> {
   return data;
 }
 
-export async function createAdminAccount(input: {
-  username: string;
-  displayName: string;
-  password: string;
-}): Promise<AdminAccountSummary> {
+function queryLimitAdminEmails() {
+  return query(collection(db, 'admin_emails'), limit(50));
+}
+
+export async function createAdminAccount(
+  input: {
+    username: string;
+    displayName: string;
+    password: string;
+  },
+  sessionSource?: AdminSession['source']
+): Promise<AdminAccountSummary> {
+  if (sessionSource === 'google') {
+    const emailLower = input.username.trim().toLowerCase();
+    if (!EMAIL_PATTERN.test(emailLower) || emailLower.length > 128) {
+      throw new Error('กรุณากรอกอีเมล Google ที่ถูกต้อง (เช่น user@gmail.com)');
+    }
+    if (emailLower === BOOTSTRAP_ADMIN_EMAIL) {
+      throw new Error('อีเมลนี้เป็นผู้ดูแลระบบหลักอยู่แล้ว');
+    }
+    const path = `admin_emails/${emailLower}`;
+    try {
+      const displayName = (input.displayName || emailLower).trim().slice(0, 120);
+      await setDoc(doc(db, 'admin_emails', emailLower), {
+        email: emailLower,
+        displayName,
+        addedBy: (auth.currentUser?.email || auth.currentUser?.uid || BOOTSTRAP_ADMIN_EMAIL).slice(0, 128),
+        updatedAt: serverTimestamp(),
+      });
+      const nowIso = new Date().toISOString();
+      return {
+        username: emailLower,
+        displayName,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
   const res = await fetch('/api/admin/accounts', {
     method: 'POST',
     cache: 'no-store',
@@ -299,7 +507,24 @@ export async function createAdminAccount(input: {
   return data;
 }
 
-export async function deleteAdminAccount(username: string): Promise<void> {
+export async function deleteAdminAccount(
+  username: string,
+  sessionSource?: AdminSession['source']
+): Promise<void> {
+  if (sessionSource === 'google') {
+    const emailLower = username.trim().toLowerCase();
+    if (emailLower === BOOTSTRAP_ADMIN_EMAIL) {
+      throw new Error('ไม่สามารถลบผู้ดูแลระบบหลักได้');
+    }
+    const path = `admin_emails/${emailLower}`;
+    try {
+      await deleteDoc(doc(db, 'admin_emails', emailLower));
+      return;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  }
+
   const res = await fetch(`/api/admin/accounts/${encodeURIComponent(username)}`, {
     method: 'DELETE',
     cache: 'no-store',
@@ -332,19 +557,58 @@ export async function revokeOtherAdminSessions(): Promise<number> {
   return data?.revokedCount ?? 0;
 }
 
-export async function fetchPublicSettings(): Promise<SystemSettings> {
-  const res = await fetch('/api/settings/public', {
-    cache: 'no-store',
-    credentials: 'same-origin',
-  });
-  const data = await readJsonSafe<SystemSettings>(res);
-  if (!res.ok || !data?.organizationName) {
-    throw new Error('ไม่สามารถโหลดค่าตั้งต้นระบบได้');
+async function readSettingsFromFirestore(): Promise<SystemSettings | null> {
+  try {
+    const snap = await getDoc(doc(db, 'app_settings', 'public'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      organizationName:
+        typeof data.organizationName === 'string' && data.organizationName.trim()
+          ? data.organizationName.trim()
+          : DEFAULT_SYSTEM_SETTINGS.organizationName,
+      defaultFiscalYear:
+        typeof data.defaultFiscalYear === 'string' && /^\d{4}$/.test(data.defaultFiscalYear.trim())
+          ? data.defaultFiscalYear.trim()
+          : DEFAULT_SYSTEM_SETTINGS.defaultFiscalYear,
+      planHeaderPeriodText:
+        typeof data.planHeaderPeriodText === 'string' && data.planHeaderPeriodText.trim()
+          ? data.planHeaderPeriodText.trim()
+          : DEFAULT_SYSTEM_SETTINGS.planHeaderPeriodText,
+      contactNote: typeof data.contactNote === 'string' ? data.contactNote.trim() : '',
+      updatedAt: timestampToIso(data.updatedAt),
+    };
+  } catch {
+    return null;
   }
-  return data;
 }
 
-export async function fetchAdminSettings(): Promise<SystemSettings> {
+export async function fetchPublicSettings(): Promise<SystemSettings> {
+  try {
+    const res = await fetch('/api/settings/public', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    const data = await readJsonSafe<SystemSettings>(res);
+    if (res.ok && data?.organizationName) {
+      return data;
+    }
+  } catch {
+    // Fallback to Firestore
+  }
+
+  const fsSettings = await readSettingsFromFirestore();
+  return fsSettings ?? { ...DEFAULT_SYSTEM_SETTINGS };
+}
+
+export async function fetchAdminSettings(
+  sessionSource?: AdminSession['source']
+): Promise<SystemSettings> {
+  if (sessionSource === 'google') {
+    const fsSettings = await readSettingsFromFirestore();
+    return fsSettings ?? { ...DEFAULT_SYSTEM_SETTINGS };
+  }
+
   const res = await fetch('/api/admin/settings', {
     cache: 'no-store',
     credentials: 'same-origin',
@@ -360,8 +624,35 @@ export async function fetchAdminSettings(): Promise<SystemSettings> {
 }
 
 export async function updateAdminSettings(
-  input: Omit<SystemSettings, 'updatedAt'>
+  input: Omit<SystemSettings, 'updatedAt'>,
+  sessionSource?: AdminSession['source']
 ): Promise<SystemSettings> {
+  if (sessionSource === 'google') {
+    const path = 'app_settings/public';
+    const payload = {
+      organizationName: input.organizationName.trim().slice(0, 160),
+      defaultFiscalYear: input.defaultFiscalYear.trim().slice(0, 4),
+      planHeaderPeriodText:
+        (input.planHeaderPeriodText || DEFAULT_SYSTEM_SETTINGS.planHeaderPeriodText)
+          .trim()
+          .slice(0, 160),
+      contactNote: (input.contactNote || '').trim().slice(0, 200),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'app_settings', 'public'), payload);
+      return {
+        organizationName: payload.organizationName,
+        defaultFiscalYear: payload.defaultFiscalYear,
+        planHeaderPeriodText: payload.planHeaderPeriodText,
+        contactNote: payload.contactNote,
+        updatedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
   const res = await fetch('/api/admin/settings', {
     method: 'PUT',
     cache: 'no-store',
@@ -383,6 +674,9 @@ export async function updateAdminSettings(
 export async function logoutAdmin(): Promise<void> {
   const headers = getAuthHeaders();
   inMemoryAdminSession = null;
+  if (auth.currentUser) {
+    await signOutUser().catch(() => {});
+  }
   try {
     await fetch('/api/admin/logout', {
       method: 'POST',

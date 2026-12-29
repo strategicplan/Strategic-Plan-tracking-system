@@ -6,8 +6,78 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[-a-zA-Z0-9_]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string &&
+        id.size() >= 3 &&
+        id.size() <= 128 &&
+        id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email.lower() == 'strategicplan10722@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        exists(/databases/$(database)/documents/admin_emails/$(request.auth.token.email.lower()))
+      );
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'organizationName',
+          'defaultFiscalYear',
+          'planHeaderPeriodText',
+          'contactNote',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'organizationName',
+          'defaultFiscalYear',
+          'planHeaderPeriodText',
+          'contactNote',
+          'updatedAt'
+        ]) &&
+        data.organizationName is string &&
+        data.organizationName.size() >= 1 &&
+        data.organizationName.size() <= 160 &&
+        data.defaultFiscalYear is string &&
+        data.defaultFiscalYear.size() == 4 &&
+        data.defaultFiscalYear.matches('^\\d{4}$') &&
+        data.planHeaderPeriodText is string &&
+        data.planHeaderPeriodText.size() <= 160 &&
+        data.contactNote is string &&
+        data.contactNote.size() <= 200 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminEmailDoc(data, emailId) {
+      return data.keys().hasAll(['email', 'displayName', 'addedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'addedBy', 'updatedAt']) &&
+        data.email is string &&
+        data.email == emailId &&
+        data.displayName is string &&
+        data.displayName.size() <= 120 &&
+        data.addedBy is string &&
+        data.addedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
     }
 
     match /projects/{projectId} {
@@ -17,9 +87,33 @@ service cloud.firestore {
     }
 
     match /admins/{adminId} {
-      allow get: if true;
+      allow get: if isValidId(adminId) && isVerifiedUser() && (request.auth.uid == adminId || isAdmin());
       allow list, create, update, delete: if false;
+    }
+
+    match /admin_emails/{emailId} {
+      allow get: if isValidEmailDocId(emailId) && isVerifiedUser() && (
+        request.auth.token.email.lower() == emailId || isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidEmailDocId(emailId) &&
+        isAdmin() &&
+        isValidAdminEmailDoc(incoming(), emailId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidEmailDocId(emailId) &&
+        isAdmin() &&
+        emailId != 'strategicplan10722@gmail.com';
+    }
+
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'public';
+      allow list: if false;
+      allow create, update: if isValidId(settingId) &&
+        settingId == 'public' &&
+        isAdmin() &&
+        isValidAppSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }
-

@@ -12,12 +12,18 @@ export const BOOTSTRAP_ADMIN_EMAIL = 'strategicplan10722@gmail.com';
 
 export async function checkIsAdminUser(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
-  if (user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) {
+  const emailLower = user.email?.trim().toLowerCase() || '';
+  if (emailLower === BOOTSTRAP_ADMIN_EMAIL) {
     return true;
   }
   try {
-    const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    const uidSnap = await getDoc(doc(db, 'admins', user.uid));
+    if (uidSnap.exists()) return true;
+    if (emailLower) {
+      const emailSnap = await getDoc(doc(db, 'admin_emails', emailLower));
+      if (emailSnap.exists()) return true;
+    }
+    return false;
   } catch {
     return false;
   }

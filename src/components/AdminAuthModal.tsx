@@ -4,6 +4,7 @@ import {
   changeAdminCredentials,
   fetchAdminStatus,
   loginAdmin,
+  loginAdminWithGoogle,
   setupAdminCredentials,
   type AdminCredentialSource,
   type AdminSession,
@@ -28,6 +29,7 @@ export function AdminAuthModal({
 }: AdminAuthModalProps) {
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusLoaded, setStatusLoaded] = useState(false);
+  const [backendAvailable, setBackendAvailable] = useState(true);
   const [configured, setConfigured] = useState(true);
   const [source, setSource] = useState<AdminCredentialSource>('claimed');
 
@@ -48,9 +50,20 @@ export function AdminAuthModal({
     try {
       const res = await fetchAdminStatus();
       if (statusReqIdRef.current !== reqId) return;
+      setBackendAvailable(res.backendAvailable);
       setConfigured(res.configured);
       setSource(res.source);
       setStatusLoaded(true);
+      if (res.authenticated && res.username && res.source !== 'unconfigured') {
+        onAuthenticated({
+          token: '',
+          username: res.username,
+          source: res.source,
+          expiresAt: res.expiresAt || Date.now() + 8 * 60 * 60 * 1000,
+        });
+        onClose();
+        return;
+      }
       if (!res.configured) {
         setUsername((prev) => prev || 'admin');
       }
@@ -64,7 +77,7 @@ export function AdminAuthModal({
         setStatusLoading(false);
       }
     }
-  }, []);
+  }, [onAuthenticated, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -173,6 +186,22 @@ export function AdminAuthModal({
     }
   };
 
+  const handleGoogleLogin = async () => {
+    setErrorMsg('');
+    setIsSubmitting(true);
+    try {
+      const session = await loginAdminWithGoogle();
+      onAuthenticated(session);
+      onClose();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'ไม่สามารถเข้าสู่ระบบแอดมินด้วย Google ได้'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
@@ -221,6 +250,39 @@ export function AdminAuthModal({
           {statusLoading ? (
             <div className="py-6 text-center text-sm text-slate-500">
               กำลังตรวจสอบการตั้งค่าบัญชีแอดมิน...
+            </div>
+          ) : mode === 'login' && !backendAvailable ? (
+            <div className="space-y-4">
+              <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 leading-relaxed">
+                เข้าสู่ระบบผู้ดูแลระบบด้วยบัญชี Google ที่ได้รับสิทธิ์ (Admin)
+              </div>
+
+              {errorMsg && (
+                <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 leading-relaxed">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div className="pt-1 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => void handleGoogleLogin()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 rounded-lg hover:bg-violet-700 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>
+                    {isSubmitting ? 'กำลังยืนยันตัวตน...' : 'เข้าสู่ระบบแอดมินด้วย Google'}
+                  </span>
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -348,32 +410,47 @@ export function AdminAuthModal({
                 </div>
               )}
 
-              <div className="pt-2 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
-                >
-                  ยกเลิก
-                </button>
-                {!(mode === 'change' && source === 'env') && (
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-2.5">
+                {mode === 'login' ? (
                   <button
-                    type="submit"
+                    type="button"
                     disabled={isSubmitting}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 rounded-lg hover:bg-violet-700 disabled:opacity-50 transition-colors"
+                    onClick={() => void handleGoogleLogin()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-violet-700 bg-violet-50 border border-violet-200 rounded-lg hover:bg-violet-100 disabled:opacity-50 transition-colors cursor-pointer"
                   >
-                    <Lock className="w-3.5 h-3.5" />
-                    <span>
-                      {isSubmitting
-                        ? 'กำลังดำเนินการ...'
-                        : mode === 'change'
-                          ? 'บันทึกรหัสใหม่'
-                          : isFirstRunSetup
-                            ? 'ตั้งค่ารหัสและเข้าสู่ระบบแอดมิน'
-                            : 'เข้าสู่ระบบแอดมิน'}
-                    </span>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>เข้าสู่ระบบด้วย Google</span>
                   </button>
+                ) : (
+                  <span />
                 )}
+                <div className="flex items-center gap-2.5 ml-auto">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                  >
+                    ยกเลิก
+                  </button>
+                  {!(mode === 'change' && source === 'env') && (
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 rounded-lg hover:bg-violet-700 disabled:opacity-50 transition-colors"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>
+                        {isSubmitting
+                          ? 'กำลังดำเนินการ...'
+                          : mode === 'change'
+                            ? 'บันทึกรหัสใหม่'
+                            : isFirstRunSetup
+                              ? 'ตั้งค่ารหัสและเข้าสู่ระบบแอดมิน'
+                              : 'เข้าสู่ระบบแอดมิน'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
           )}

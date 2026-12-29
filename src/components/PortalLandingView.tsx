@@ -14,6 +14,7 @@ import {
 import {
   fetchAdminStatus,
   loginAdmin,
+  loginAdminWithGoogle,
   setupAdminCredentials,
   type AdminSession,
 } from '../services/adminAuthService';
@@ -37,6 +38,7 @@ export function PortalLandingView({
 
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusLoaded, setStatusLoaded] = useState(false);
+  const [backendAvailable, setBackendAvailable] = useState(true);
   const [configured, setConfigured] = useState(true);
 
   const [username, setUsername] = useState('');
@@ -55,8 +57,18 @@ export function PortalLandingView({
     try {
       const res = await fetchAdminStatus();
       if (statusReqIdRef.current !== reqId) return;
+      setBackendAvailable(res.backendAvailable);
       setConfigured(res.configured);
       setStatusLoaded(true);
+      if (res.authenticated && res.username && res.source !== 'unconfigured') {
+        onAdminAuthenticated({
+          token: '',
+          username: res.username,
+          source: res.source,
+          expiresAt: res.expiresAt || Date.now() + 8 * 60 * 60 * 1000,
+        });
+        return;
+      }
       if (!res.configured) {
         setUsername((prev) => prev || 'admin');
       }
@@ -70,7 +82,7 @@ export function PortalLandingView({
         setStatusLoading(false);
       }
     }
-  }, []);
+  }, [onAdminAuthenticated]);
 
   useEffect(() => {
     if (activeTab !== 'admin' || statusLoaded) return;
@@ -129,6 +141,21 @@ export function PortalLandingView({
     } catch (err) {
       setAdminError(
         err instanceof Error ? err.message : 'รหัสผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง'
+      );
+    } finally {
+      setIsSubmittingAdmin(false);
+    }
+  };
+
+  const handleGoogleAdminLogin = async () => {
+    setAdminError('');
+    setIsSubmittingAdmin(true);
+    try {
+      const session = await loginAdminWithGoogle();
+      onAdminAuthenticated(session);
+    } catch (err) {
+      setAdminError(
+        err instanceof Error ? err.message : 'ไม่สามารถเข้าสู่ระบบแอดมินด้วย Google ได้'
       );
     } finally {
       setIsSubmittingAdmin(false);
@@ -276,6 +303,37 @@ export function PortalLandingView({
                 <div className="py-8 text-center text-sm text-slate-500">
                   กำลังตรวจสอบสถานะระบบแอดมิน...
                 </div>
+              ) : !backendAvailable ? (
+                <div className="space-y-4">
+                  <div className="text-center">
+                    <span className="inline-block px-3.5 py-1 rounded-full bg-blue-50 border border-blue-200/80 text-xs font-semibold text-blue-800">
+                      เข้าสู่ระบบเจ้าหน้าที่ (Admin)
+                    </span>
+                    <p className="mt-2.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      เข้าสู่ระบบด้วยบัญชี Google ที่ได้รับสิทธิ์ผู้ดูแลระบบ
+                    </p>
+                  </div>
+
+                  {adminError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 leading-relaxed">
+                      {adminError}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isSubmittingAdmin}
+                    onClick={() => void handleGoogleAdminLogin()}
+                    className="w-full inline-flex items-center justify-center gap-2.5 py-3 px-4 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-2xl disabled:opacity-50 transition-colors cursor-pointer shadow-xs"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>
+                      {isSubmittingAdmin
+                        ? 'กำลังยืนยันตัวตน...'
+                        : 'เข้าสู่ระบบแอดมินด้วย Google'}
+                    </span>
+                  </button>
+                </div>
               ) : (
                 <form onSubmit={handleAdminSubmit} className="space-y-3.5">
                   <div className="text-center">
@@ -395,6 +453,25 @@ export function PortalLandingView({
                           ? 'ตั้งค่ารหัสและเข้าสู่ระบบแอดมิน'
                           : 'เข้าสู่ระบบแอดมิน'}
                     </span>
+                  </button>
+
+                  <div className="relative py-1">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-slate-200" />
+                    </div>
+                    <div className="relative flex justify-center text-[11px]">
+                      <span className="bg-white px-2.5 text-slate-400">หรือ</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isSubmittingAdmin}
+                    onClick={() => void handleGoogleAdminLogin()}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs sm:text-sm font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-2xl disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-blue-600" />
+                    <span>เข้าสู่ระบบแอดมินด้วย Google</span>
                   </button>
                 </form>
               )}
